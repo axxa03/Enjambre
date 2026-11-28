@@ -43,6 +43,8 @@ try{
   const validOrder={...order,cargo:{safety:'ordinaria',category:'alimentos',needs:[]}};
   const corrected=await run([completion(JSON.stringify(order)),completion(JSON.stringify(validOrder))],'/api/preview');
   assert.equal(corrected.data.model,fallback);
+  assert.equal(corrected.data.reasoning_effort,'medium');
+  assert.match(corrected.calls[1].messages[0].content,/Reintentá la extracción/);
   assert.deepEqual(JSON.parse(corrected.data.text),validOrder);
   const malformed=await run([completion('Viene en una caja'),completion('[]')],'/api/preview');
   assert.equal(malformed.status,502);
