@@ -1,4 +1,5 @@
 [
+  {"version":"0.22.5","changes":["Confirma la publicación de viajes sin pedidos compatibles aunque falle la actualización del seguimiento."]},
   {"version":"0.22.4","changes":["La demo muestra Groq como único proveedor y retira el selector de Codex CLI.","El asistente aprovecha mejor los datos ya declarados y pregunta sólo por el siguiente dato imprescindible."]},
   {"version":"0.22.3","changes":["Al revisar un aviso desde el chat, muestra el estado y el resumen de la ficha en pantalla antes del mapa y los campos de confirmación."]},
   {"version":"0.22.2","changes":["La revisión de avisos respeta el selector del chat y muestra el motivo cuando Terra necesita el respaldo de Groq."]},

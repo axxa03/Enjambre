@@ -22,7 +22,10 @@ assert.deepEqual(remainingCapacity(vehicle,[{...loads[0],available:false}]),{kg:
 assert.throws(()=>remainingCapacity(vehicle,[{...loads[0],kg:61}]));
 assert.equal((await vehicles(new Request('http://demo/api/vehicles',{method:'POST',headers:{'X-Notebook':driver},body:JSON.stringify({id:vehicleId,vehicle})}),env)).status,200);
 const offer={id:crypto.randomUUID(),coordinates:{origin:[-32,-61],destination:[-32.1,-61.1]},vehicleId,loads,minimumFee:0,alias:'Demo',logisticsConfirmed:true,kind:'oferta',origin:'Armstrong',destination:'Las Parejas',detail:'Camioneta',kg:40,start:'2099-03-01T14:00',end:'2099-03-01T17:00'};
-await visit(driver,offer);
+const emptyBoard=await visit(driver,offer);
+assert.deepEqual(emptyBoard.matches,[]);
+assert.equal(emptyBoard.mine.find(n=>n.id===offer.id)?.phase,'publicado');
+assert.ok((await visit(driver)).mine.some(n=>n.id===offer.id),'El viaje queda publicado antes de que exista un pedido.');
 const order={...offer,id:crypto.randomUUID(),quantity:1,lengthM:1,widthM:1,heightM:1,kind:'pedido',cargo:{safety:'ordinaria',category:'general',needs:[]},origin:'Amstromg',detail:'Repuesto',kg:20};
 assert.equal((await visit(neighbor,order)).matches.length,1);
 assert.equal((await visit(driver)).matches.length,1);

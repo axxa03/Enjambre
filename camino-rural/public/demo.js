@@ -457,7 +457,7 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
   if(chatFilter){try{localStorage.setItem(chatMatchKey,JSON.stringify(chatFilter));}catch{/* La búsqueda sigue disponible en esta sesión. */}}
   try{
     const data=await readBoard(notice);
-    if(revision!==boardRevision)return;
+    if(revision!==boardRevision)return data;
     if(data.vehicles)savedFleet=data.vehicles;
     rememberOpenNotices(data.mine);
     el('avisos').hidden=!data.mine.length;
@@ -498,7 +498,14 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     // Las alertas de texto siguen disponibles si el navegador no carga Leaflet.
     refreshRoadActivity=()=>showRoadActivity(revision,ownActive,tripMap);
     void refreshRoadActivity().catch(()=>{});
-    if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
+    if(window.logisticsOperations){
+      const operations=window.logisticsOperations.refresh(()=>loadBoard());
+      // El POST ya guardó el aviso. Una falla al refrescar el seguimiento
+      // no debe dejar la ficha abierta como si todavía faltara publicarla.
+      if(notice)void operations.catch(()=>{});
+      else await operations;
+    }
+    return data;
   }finally{if(revision===boardRevision)boardLoading=false;}
 }
 
@@ -706,11 +713,14 @@ el('publish').onclick=async()=>{
   }
   el('publish').disabled=true;
   try{
-    await loadBoard(published,{id:published.id});localStorage.setItem('camino.alias',alias);
+    const board=await loadBoard(published,{id:published.id});
+    try{localStorage.setItem('camino.alias',alias);}catch{/* La preferencia local es opcional después del alta. */}
     // Si la persona abrió otra vista previa durante el guardado, el resultado
     // pertenece a la ficha anterior y no debe borrar el borrador actual.
     if(pending!==draft)return;
-    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso publicado. Las coincidencias de este aviso aparecen en la conversación.','success');
+    const withoutOrders=published.kind==='oferta'&&!board.matches.some(match=>match.mine===published.id&&match.kind==='pedido');
+    const message=withoutOrders?'Viaje publicado. Por ahora no hay pedidos compatibles.':'Aviso publicado. Las coincidencias de este aviso aparecen en la conversación.';
+    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary',message,'success');
   }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
