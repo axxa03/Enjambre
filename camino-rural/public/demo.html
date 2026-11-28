@@ -148,7 +148,15 @@
 </main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
 <script type="module">
 import {renderTripEconomics} from '/trip-economics.js';
-renderTripEconomics(document.getElementById('simulador'));
+const simulator = document.getElementById('simulador');
+try {
+  const response = await fetch('/armstrong.json');
+  if (!response.ok) throw Error('No se pudo descargar el recorrido.');
+  renderTripEconomics(simulator, null, await response.json());
+} catch {
+  simulator.querySelector('p').textContent = 'No se pudo cargar el ejemplo de Armstrong. Podés ingresar tus distancias y el cobro por pedidos.';
+  renderTripEconomics(simulator);
+}
 
 // Los enlaces conservan el historial y el desplazamiento nativo del navegador.
 function markCurrentSection() {

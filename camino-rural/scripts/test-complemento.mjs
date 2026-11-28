@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {individualDistance,outsideMeters} from '../worker/detours.mjs';
 import {transportQuote,demoPolicy,validatePolicy} from '../worker/tariffs.mjs';
 import {addressSearch} from '../worker/routes.mjs';
-import {compareTripCosts} from '../public/trip-economics.js';
+import {armstrongQuotes,compareTripCosts} from '../public/trip-economics.js';
+import {readFileSync} from 'node:fs';
 
 const trip={vehicle:{fuel:'gasoil',litersPer100Km:10,maxKg:1000,volumeM3:10},baseDistanceM:100000,baseGeometry:[[0,0],[1,0]]};
 const order={kg:1,volume:.1};
@@ -24,6 +25,15 @@ assert.deepEqual(comparison.orders,{distance:40,liters:4.4,fuel:11026.4,wear:400
 assert.equal(comparison.extraCost,4508.4);
 assert.equal(comparison.improvement,7491.6);
 assert.equal(compareTripCosts({...inputs,income:3000}).improvement,-1508.4);
+const armstrong=JSON.parse(readFileSync(new URL('../public/armstrong.json',import.meta.url),'utf8'));
+const original=armstrong.scenarios.door.base.distance;
+const dirt=armstrong.economics.unpavedMeters.solo;
+const baseKm=[(original-dirt)/1000,0,dirt/1000];
+const doorQuotes=armstrongQuotes(armstrong.economics,'door',baseKm,inputs.price,inputs.consumption);
+assert.deepEqual(doorQuotes.map(order=>order.amount),[20601.15,15686.62,12039.13]);
+const pickupQuotes=armstrongQuotes(armstrong.economics,'neighbor',baseKm,inputs.price,inputs.consumption);
+assert.deepEqual(pickupQuotes.map(order=>order.amount),[20601.15,15686.62,10831.42]);
+assert.equal(pickupQuotes[2].delivery,0);
 const k=1/111195;
 const road=(coords,m)=>({distance:m,duration:100,geometry:{type:'LineString',coordinates:coords}});
 assert.ok(outsideMeters(road([[.2,2000*k],[.8,2000*k]],6000),trip.baseGeometry)<1e-8);

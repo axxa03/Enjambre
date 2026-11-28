@@ -104,7 +104,13 @@ try{
   await neighbor.getByText(/Recibido: Pedido nuevo de El Molino/).waitFor();
   const simulation=neighbor.locator('#simulador');
   await simulation.getByRole('table').waitFor();
-  assert.match(await simulation.getByRole('status').innerText(),/7\.491,60.*más/);
+  assert.match(await simulation.getByRole('status').innerText(),/40\.348,84.*más/);
+  await simulation.getByText(/La Esperanza.*20\.601,15/).waitFor();
+  await simulation.getByText(/Los Aromos.*15\.686,62/).waitFor();
+  await simulation.getByText(/El Molino.*12\.039,13/).waitFor();
+  await neighbor.locator('#scenario').selectOption('neighbor');
+  await simulation.getByText(/El Molino.*10\.831,42/).waitFor();
+  assert.match(await simulation.getByRole('status').innerText(),/40\.748,35.*más/);
   await simulation.getByLabel('Vehículo de ejemplo').selectOption('pickup');
   assert.equal(await simulation.getByLabel('Asfalto (L/100 km)').inputValue(),'9');
   await simulation.getByLabel('Vehículo de ejemplo').selectOption('truck');

@@ -8,6 +8,20 @@ const money = new Intl.NumberFormat('es-AR', {style: 'currency', currency: 'ARS'
 const number = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 3});
 const roundMoney = amount => Math.round(amount * 100) / 100;
 
+export function armstrongQuotes(sample, scenario, soloKm, price, consumption) {
+  const originalKm = soloKm.reduce((sum, km) => sum + km, 0);
+  const base = soloKm.reduce((sum, km, i) => sum + km * consumption[i] / 100 * price, 0);
+  const perKm = base / originalKm;
+  return sample.orders.map(order => {
+    // Los tres pedidos se retiran en la parada ya prevista en Armstrong.
+    // Cada tarifa conserva la base completa y el desvío individual de entrega.
+    const deliveryKm = scenario === 'neighbor' && order.id === 'molino' ? 0
+      : (order.individualMeters - originalKm * 1000) / 1000;
+    const delivery = 3 * Math.max(0, deliveryKm) * perKm;
+    return {...order, base: roundMoney(base), delivery: roundMoney(delivery), amount: roundMoney(base + delivery)};
+  });
+}
+
 export function compareTripCosts({price, consumption, depreciation, soloKm, orderKm, income}) {
   function scenario(km, revenue) {
     const distance = km.reduce((sum, segment) => sum + segment, 0);
@@ -94,7 +108,7 @@ function comparisonTable(container, {solo, orders}) {
   container.replaceChildren(table);
 }
 
-export function renderTripEconomics(parent, context) {
+export function renderTripEconomics(parent, context, armstrong) {
   const live = Boolean(context);
   const form = element('form');
   form.className = 'trip-economics';
@@ -130,11 +144,34 @@ export function renderTripEconomics(parent, context) {
   const routes = element('div');
   routes.className = 'economics-scenarios';
   form.append(routes);
-  const solo = scenarioFields(routes, 'A · Viaje solo', context?.originalKm ?? 30, 0, live);
-  const orders = scenarioFields(routes, 'B · Con pedidos', context?.modifiedKm ?? 40, live ? 0 : 10, live);
-  const income = amountField(orders.fields, live ? 'Ingreso proyectado (ARS)' : 'Cobro total por pedidos (ARS)', context?.income ?? 12000);
+  const solo = scenarioFields(routes, 'A · Viaje solo', context?.originalKm ?? 0, 0, live);
+  const orders = scenarioFields(routes, 'B · Con pedidos', context?.modifiedKm ?? 0, 0, live);
+  const income = amountField(orders.fields, live ? 'Ingreso proyectado (ARS)' : 'Cobro total por pedidos (ARS)', context?.income ?? 0);
   income.readOnly = live;
   form.append(element('small', 'Cargá los km de ripio y tierra de cada recorrido. El resto se estima como asfalto. El saldo contempla combustible y depreciación.'));
+
+  const scenario = element('select');
+  scenario.setAttribute('aria-label', 'Recorrido del simulador');
+  const sampleDetails = element('div');
+  const breakdown = element('ul');
+  if (armstrong) {
+    for (const [value, title] of [
+      ['door', 'Armstrong · Entregar los 3 pedidos'],
+      ['neighbor', 'Armstrong · El Molino retira en La Querencia'],
+      ['manual', 'Cargar mi propio recorrido'],
+    ]) {
+      const option = element('option', title);
+      option.value = value;
+      scenario.append(option);
+    }
+    form.prepend(scenario);
+    sampleDetails.append(
+      element('p', 'La Querencia → Armstrong → La Querencia. Tres pedidos retirados en la parada de compras.'),
+      element('small', 'Para estimar combustible, los caminos marcados como no pavimentados se cargan como tierra. Podés ajustar la superficie. Cada cotización suma la base completa más tres veces el costo del desvío individual de entrega.'),
+      breakdown,
+    );
+    form.append(sampleDetails);
+  }
 
   const summary = element('p');
   summary.className = 'economics-result notice';
@@ -145,12 +182,23 @@ export function renderTripEconomics(parent, context) {
 
   function update() {
     try {
+      breakdown.replaceChildren();
       if ([...form.querySelectorAll('input')].some(input => !input.validity.valid || !Number.isFinite(input.valueAsNumber))) {
         throw Error('Completá los importes y distancias con valores válidos. El precio y los consumos deben ser positivos.');
       }
+      const soloKm = distances(solo), orderKm = distances(orders);
+      const rates = consumption.map(input => input.valueAsNumber);
+      if (armstrong && scenario.value !== 'manual') {
+        const quotes = armstrongQuotes(armstrong.economics, scenario.value, soloKm, price.valueAsNumber, rates);
+        income.value = roundMoney(quotes.reduce((total, order) => total + order.amount, 0));
+        for (const quote of quotes) {
+          breakdown.append(element('li', quote.name + ' · ' + quote.cargo + ' · ' + money.format(quote.amount)
+            + ' (base ' + money.format(quote.base) + ' + entrega ' + money.format(quote.delivery) + ')'));
+        }
+      }
       const comparison = compareTripCosts({
-        price: price.valueAsNumber, consumption: consumption.map(input => input.valueAsNumber),
-        depreciation: depreciation.valueAsNumber, soloKm: distances(solo), orderKm: distances(orders), income: income.valueAsNumber,
+        price: price.valueAsNumber, consumption: rates,
+        depreciation: depreciation.valueAsNumber, soloKm, orderKm, income: income.valueAsNumber,
       });
       const {improvement, extraCost} = comparison;
       summary.dataset.state = improvement > 0 ? 'success' : improvement < 0 ? 'warning' : 'neutral';
@@ -163,6 +211,21 @@ export function renderTripEconomics(parent, context) {
       summary.textContent = error.message;
       results.replaceChildren();
     }
+  }
+
+  function loadScenario() {
+    const manual = scenario.value === 'manual';
+    sampleDetails.hidden = manual;
+    income.readOnly = !manual;
+    for (const [fields, key] of [[solo, 'solo'], [orders, scenario.value]]) {
+      fields.distance.readOnly = !manual;
+      fields.distance.value = manual ? 0 : Number((key === 'solo' ? armstrong.scenarios.door.base.distance / 1000
+        : armstrong.scenarios[key].extra.distance / 1000).toFixed(6));
+      fields.gravel.value = 0;
+      fields.dirt.value = manual ? 0 : Number((armstrong.economics.unpavedMeters[key] / 1000).toFixed(6));
+    }
+    income.value = 0;
+    update();
   }
 
   function loadProfile() {
@@ -189,8 +252,24 @@ export function renderTripEconomics(parent, context) {
   }
 
   form.addEventListener('input', event => {
-    if (event.target !== vehicle) update();
+    if (event.target !== vehicle && event.target !== scenario) update();
   });
   vehicle.addEventListener('change', loadProfile);
+  if (armstrong) {
+    const mapScenario = document.getElementById('scenario');
+    scenario.value = mapScenario.value;
+    mapScenario.addEventListener('change', () => {
+      scenario.value = mapScenario.value;
+      loadScenario();
+    });
+    scenario.addEventListener('change', () => {
+      if (scenario.value === 'manual' || scenario.value === mapScenario.value) loadScenario();
+      else {
+        mapScenario.value = scenario.value;
+        mapScenario.dispatchEvent(new Event('change'));
+      }
+    });
+    loadScenario();
+  }
   loadProfile();
 }
