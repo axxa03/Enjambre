@@ -4,6 +4,18 @@ import {readFileSync} from 'node:fs';
 import './build-demo.mjs';
 const {default:worker}=await import('../dist/server/index.js');
 import {demoPolicy} from '../worker/tariffs.mjs';
+import {ensureBookings} from '../worker/bookings.mjs';
+
+// Cloudflare puede cancelar el I/O de la primera solicitud al cerrar el chat.
+// Otra solicitud debe preparar el esquema aunque la anterior no termine.
+let abandoned=true;
+const canceledDb={prepare:()=>({bind:()=>({run:()=>abandoned?new Promise(()=>{}):Promise.resolve()})})};
+void ensureBookings(canceledDb);
+abandoned=false;
+assert.equal(await Promise.race([
+  ensureBookings(canceledDb).then(()=>true),
+  new Promise(resolve=>setImmediate(()=>resolve(false)))
+]),true,'Una solicitud nueva no espera la inicialización cancelada de otra');
 
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync('drizzle/0000_notices.sql','utf8'));

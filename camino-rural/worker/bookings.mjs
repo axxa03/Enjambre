@@ -52,13 +52,13 @@ const bookingSchema=[
   'CREATE TABLE IF NOT EXISTS trip_plans(trip TEXT PRIMARY KEY,revision TEXT NOT NULL,value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS proof_images(event_id TEXT PRIMARY KEY,booking TEXT NOT NULL,content TEXT NOT NULL)'
 ];
-const schemaReady=new WeakMap();
+const schemaReady=new WeakSet();
 export async function ensureBookings(db){
-  if(!schemaReady.has(db)){
-    const task=(async()=>{for(const sql of bookingSchema)await db.prepare(sql).bind().run();})();
-    schemaReady.set(db,task);
-    try{await task;}catch(e){schemaReady.delete(db);throw e;}
-  }else await schemaReady.get(db);
+  if(schemaReady.has(db))return;
+  // D1 vincula cada operación a la solicitud que la inició. Si se cancela,
+  // otra solicitud puede repetir el DDL idempotente en su propio contexto.
+  for(const sql of bookingSchema)await db.prepare(sql).bind().run();
+  schemaReady.add(db);
 }
 export async function bookingRows(db,sql,...args){return (await db.prepare(sql).bind(...args).all()).results;}
 export async function currentPolicy(db){

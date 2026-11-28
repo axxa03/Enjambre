@@ -14,9 +14,9 @@ const communityRows=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).
 const communityRun=(db,sql,...args)=>db.prepare(sql).bind(...args).run();
 const communityHour=3600000;
 
-const communitySchemas=new WeakMap();
+const communitySchemas=new WeakSet();
 async function communitySchema(db){
-  if(communitySchemas.has(db))return communitySchemas.get(db);
+  if(communitySchemas.has(db))return;
   // D1 y el servidor local comparten este esquema. El ámbito separa también
   // lecturas, historiales y destinatarios de los ejercicios de Armstrong.
   const sql=[
@@ -29,10 +29,10 @@ async function communitySchema(db){
     'CREATE TABLE IF NOT EXISTS community_policy(scope TEXT PRIMARY KEY,data TEXT)',
     'CREATE TABLE IF NOT EXISTS community_route_cache(trip TEXT,points TEXT,path TEXT,at INTEGER,PRIMARY KEY(trip,points))'
   ];
-  // SQLite prepara CREATE INDEX contra una tabla que debe existir primero.
-  const ready=(async()=>{for(const statement of sql)await communityRun(db,statement);})();
-  communitySchemas.set(db,ready);
-  try{await ready;}catch(error){communitySchemas.delete(db);throw error;}
+  // SQLite prepara el índice después de crear la tabla. Compartí solo el
+  // resultado completo, porque D1 puede cancelar el trabajo de otra solicitud.
+  for(const statement of sql)await communityRun(db,statement);
+  communitySchemas.add(db);
 }
 async function communityActor(scope,owner){
   // X-Notebook se trata como una credencial privada. Se guarda un alias
