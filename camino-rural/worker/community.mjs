@@ -265,8 +265,10 @@ export async function communityApi(request,env){
       const own=await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND actor=? ORDER BY at DESC LIMIT 100',scope,actor);
       const notifications=await communityNotifications(db,env,scope,actor,owner,now);
       const mine=(await communityViews(db,scope,own,now)).filter(view=>!view.hidden);
-      const alerts=[...new Map([...mine,...notifications.map(item=>item.alert)].map(view=>[view.id,view])).values()];
-      return communityReply({alerts,policy,nextOffset:null});
+      const alerts=new Map(mine.map(view=>[view.id,view]));
+      // El autor conserva su ficha completa aunque también siga esa zona.
+      for(const {alert} of notifications)if(!alerts.has(alert.id))alerts.set(alert.id,alert);
+      return communityReply({alerts:[...alerts.values()],policy,nextOffset:null});
     }
     if(mode==='notifications')return communityReply({notifications:await communityNotifications(db,env,scope,actor,owner,now)});
     if(mode==='follows')return communityReply({follows:(await communityRows(db,'SELECT key,data FROM community_follows WHERE scope=? AND actor=?',scope,actor)).map(({key,data})=>({key,...JSON.parse(data)}))});

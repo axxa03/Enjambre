@@ -111,6 +111,11 @@ sqlite.prepare("INSERT INTO bookings(id,trip,shipment,driver,neighbor,state,vers
   .run(crypto.randomUUID(),trip,shipment,author,neighbor,ends,JSON.stringify({geometry:path}),'Viaje confirmado',Date.now(),crypto.randomUUID());
 const real={...report,id:crypto.randomUUID(),separate:true,observed:Date.now(),estimated:12};
 await api({},real,third);
+await api({mode:'follows'},{key:crypto.randomUUID(),geometry:point(-61.84,-32.78),radius:2,label:'Zona del autor'},third);
+const ownContext=(await api({mode:'context'},undefined,third)).alerts.find(alert=>alert.id===real.id);
+assert.deepEqual(ownContext.geometry,real.geometry);
+assert.equal(ownContext.reference,real.reference);
+assert.equal(ownContext.hasPhoto,true);
 // Cien avisos posteriores con el mismo instante fuerzan una segunda página.
 // Se cargan directo para aislar el límite de búsqueda de las validaciones de publicación.
 const newer=sqlite.prepare(`INSERT INTO community_reports

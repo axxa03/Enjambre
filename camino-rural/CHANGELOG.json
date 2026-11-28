@@ -1,4 +1,5 @@
 [
+  {"version":"0.21.6","changes":["Conserva la ficha completa de un aviso propio cuando el autor también sigue la zona del reporte."]},
   {"version":"0.21.5","changes":["La búsqueda de alertas y posibles duplicados recorre los candidatos geográficos por tandas, incluso cuando hay más de cien avisos en la zona."]},
   {"version":"0.21.4","changes":["Permite configurar desde el servidor el proveedor de teselas y su atribución para los mapas de caminos."]},
   {"version":"0.21.3","changes":["La demostración de Armstrong actualiza sus indicadores al avanzar y presenta el mapa junto a la actividad en pantallas amplias."]},
