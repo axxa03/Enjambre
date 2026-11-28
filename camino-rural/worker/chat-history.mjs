@@ -12,14 +12,17 @@ async function chatIdentity(request){
 // viene de la petición real y ninguna acción de chat autoriza publicar ni reservar.
 async function chatAction(request,env,action){
   if(action?.action==='review')return {text:'Abro la ficha para que revises el aviso acá en el chat.',action:'review'};
-  if(action?.action==='matches'){
+  if(['matches','combinations'].includes(action?.action)){
     const response=await notices(new Request(request.url,{headers:request.headers}),env);
     const data=await response.json();
     if(!response.ok)return {text:'No pude consultar tus coincidencias. '+data.error};
-    const own=data.mine.filter(notice=>!action.kind||notice.kind===action.kind);
+    const kind=action.action==='combinations'?'oferta':action.kind;
+    const own=data.mine.filter(notice=>!kind||notice.kind===kind);
     if(!own.length)return {text:'Todavía no hay avisos propios de ese tipo. Contame qué necesitás transportar o qué viaje vas a hacer y busco para ese recorrido.'};
     const ids=new Set(own.map(notice=>notice.id));
-    return {text:chatMatchSummary(data.matches.filter(match=>ids.has(match.mine)),'para tus avisos publicados'),action:'show_matches',kind:action.kind};
+    const text=action.action==='combinations'?'Estoy comprobando qué solicitudes pueden viajar juntas en tus recorridos publicados.':
+      chatMatchSummary(data.matches.filter(match=>ids.has(match.mine)),'para tus avisos publicados');
+    return {text,action:'show_matches',kind};
   }
   if(action?.action!=='search')return null;
   const response=await searchConversationRoute(env,request.headers.get('X-Notebook'),action);

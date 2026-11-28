@@ -365,7 +365,8 @@ async function loadBoard(notice,chatFilter=activeChatMatches){
         map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
       };
     }
-    window.logisticsOperations?.manageControl(row,own,()=>loadBoard());
+    const inChat=chatResults&&(!chatFilter.id||own.id===chatFilter.id)&&(!chatFilter.kind||own.kind===chatFilter.kind);
+    window.logisticsOperations?.manageControl(row,own,()=>loadBoard(),{combine:Boolean(inChat)});
     if(own.kind==='oferta'&&own.points?.every(Boolean))window.logisticsOperations?.planControl(row,own.id);
     const group=document.createElement('div'),candidates=[];
     for(const match of matches){
@@ -383,7 +384,6 @@ async function loadBoard(notice,chatFilter=activeChatMatches){
     if(!matches.length&&own.displayState==='buscando pedidos')description.append(' · Sin coincidencias por ahora.');
     // Las cotizaciones y propuestas del chat usan los mismos controles y las
     // mismas comprobaciones de disponibilidad que el tablero.
-    const inChat=chatResults&&(!chatFilter.id||own.id===chatFilter.id)&&(!chatFilter.kind||own.kind===chatFilter.kind);
     (inChat?chatResults:list).append(row);
     // Se verifican los candidatos uno a uno para mostrar el precio o el
     // motivo de indisponibilidad sin bloquear la publicación del aviso.
@@ -518,10 +518,11 @@ let updateDraftOfferPoints=()=>{};
 
 function draftOfferControl(panel,draft){
   const section=document.createElement('div'),button=document.createElement('button');
-  const results=document.createElement('ul'),status=document.createElement('output');
+  const results=document.createElement('ol'),status=document.createElement('output');
+  const groups=document.createElement('div');
   section.id='draft-offers';button.type='button';
   status.className='notice';status.setAttribute('aria-live','polite');
-  section.append(button,status,results);panel.append(section);
+  section.append(button,status,results,groups);panel.append(section);
   const trip=draft.kind==='oferta';
   let revision=0,offset=0,unverified=0,points=null;
   button.onclick=async()=>{
@@ -529,7 +530,7 @@ function draftOfferControl(panel,draft){
     const current=revision;
     // Si falló el proveedor en alguna página, un recorrido nuevo vuelve a
     // verificar todos los candidatos y evita duplicar las filas anteriores.
-    if(offset===null){offset=0;unverified=0;results.replaceChildren();}
+    if(offset===null){offset=0;unverified=0;results.replaceChildren();groups.replaceChildren();}
     button.disabled=true;
     status.dataset.state='loading';status.textContent=trip?'Verificando pedidos compatibles…':'Verificando viajes compatibles…';
     // Solo viajan los puntos del traslado. El alias y el domicilio opcional
@@ -553,12 +554,31 @@ function draftOfferControl(panel,draft){
       const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
       const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
       const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
+      const firstIndex=results.children.length;
       for(const offer of data.offers){
         const option=document.createElement('li');
         option.textContent=offer.origin+' → '+offer.destination+(trip?' · '+offer.kg+' kg · Disponible desde ':' · Salida ')+dateTime.format(offer.starts)+
           ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
           (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
         results.append(option);
+      }
+      if(data.combinations?.length){
+        const list=document.createElement('ul'),heading=document.createElement('h4');
+        heading.textContent='Combinaciones verificadas';
+        for(const combination of data.combinations){
+          const item=document.createElement('li');
+          item.textContent='Pedidos '+combination.indexes.map(index=>firstIndex+index).join(' + ')+
+            ' · '+(combination.income===null?'Tarifa pendiente':money.format(combination.income)+' estimados')+
+            (combination.reaches===null?'':combination.reaches?' · Alcanza tu mínimo':' · Por debajo de tu mínimo')+
+            ' · '+distance.format(combination.originalKm)+' km sin pedidos, '+distance.format(combination.modifiedKm)+' km con pedidos';
+          list.append(item);
+        }
+        groups.append(heading,list);
+      }
+      if(data.combinationUnverified){
+        const warning=document.createElement('p');
+        warning.textContent='Algunas combinaciones quedaron sin verificar.';
+        groups.append(warning);
       }
       offset=data.nextOffset;
       unverified+=data.unverified;
@@ -587,6 +607,7 @@ function draftOfferControl(panel,draft){
     offset=0;
     unverified=0;
     results.replaceChildren();
+    groups.replaceChildren();
     status.textContent='';
     button.textContent=trip?'Consultar pedidos preliminares':'Consultar ofertas preliminares';
     section.hidden=!origin||!destination||returnTime===''||(draft.pickups??[]).slice(1).some(stop=>!stop.point);

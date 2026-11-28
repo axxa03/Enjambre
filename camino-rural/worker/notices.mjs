@@ -4,7 +4,7 @@ import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
 import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
-import {NoFeasibleRoute} from './planner.mjs';
+import {logisticsRoute,NoFeasibleRoute} from './planner.mjs';
 // Las sugerencias admiten desvíos más amplios que el corredor tarifario de 2 km.
 const discoveryRadiusKm=5;
 // Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
@@ -72,7 +72,7 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,policy){
       AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('en curso','cancelado','finalizado'))
       AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia','finalizado'))
     ORDER BY n.starts,n.id LIMIT ? OFFSET ?`).bind(owner,starts,ends,trip.kg,trip.volume,pageSize+1,offset).all();
-  const origin=town(draft.origin),destination=town(draft.destination),offers=[];
+  const origin=town(draft.origin),destination=town(draft.destination),offers=[],verified=[];
   let unverified=0;
   for(const {details,...record} of results.slice(0,pageSize)){
     const order={...JSON.parse(details),...record};
@@ -85,9 +85,44 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,policy){
     try{
       const quote=await previewTripQuote(env.DB,env,trip,order,policy);
       offers.push({...quote,origin:order.origin,destination:order.destination,starts:order.starts,kg:order.kg});
+      verified.push({order,quote,index:offers.length});
     }catch(error){if(!(error instanceof NoFeasibleRoute)&&!(error instanceof IncompatibleOffer))unverified++;}
   }
-  return Response.json({offers,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
+  // Se explora cada conjunto de la página (máximo tres pedidos). El plan
+  // individual no prueba que los pedidos entren juntos ni conserven su horario.
+  const combinations=[];
+  let combinationUnverified=false;
+  for(let mask=1;mask<1<<verified.length;mask++){
+    const group=verified.filter((_,index)=>mask&(1<<index));
+    if(group.length<2)continue;
+    // selectCompartment considera ocupación simultánea. Probar las posibles
+    // asignaciones evita descartar un conjunto por haber elegido un sector
+    // demasiado grande para el primer bulto.
+    if(!canAssignDraftOrders(trip,group.map(({order})=>order),[],policy))continue;
+    try{
+      const route=await logisticsRoute(trip,group.map(({order})=>order),env);
+      const known=group.every(({quote})=>Number.isFinite(quote.amount));
+      const income=known?Math.round(group.reduce((sum,{quote})=>sum+quote.amount,0)*100)/100:null;
+      combinations.push({indexes:group.map(({index})=>index),income,reaches:income===null?null:income>=trip.minimumFee,
+        originalKm:route.originalMeters/1000,modifiedKm:route.modifiedMeters/1000});
+    }catch(error){if(!(error instanceof NoFeasibleRoute))combinationUnverified=true;}
+  }
+  combinations.sort((a,b)=>Number(b.reaches===true)-Number(a.reaches===true)||b.indexes.length-a.indexes.length||
+    (b.income??-Infinity)-(a.income??-Infinity)||a.modifiedKm-b.modifiedKm);
+  return Response.json({offers,combinations,combinationUnverified,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
+}
+
+function canAssignDraftOrders(trip,orders,loads,policy){
+  if(!orders.length)return true;
+  const [order,...remaining]=orders;
+  for(const {name} of trip.vehicle.compartments){
+    // Acotar la elección a un sector conserva TODAS las cargas originales:
+    // los sectores cerrados también consumen capacidad global del vehículo.
+    const candidate={...trip,loads:trip.loads.map(load=>({...load,available:load.available&&load.name===name}))};
+    try{selectCompartment(candidate,order,loads,policy);}catch{continue;}
+    if(canAssignDraftOrders(trip,remaining,[...loads,{...order,sector:name}],policy))return true;
+  }
+  return false;
 }
 
 async function draftOffers(request,env,owner){

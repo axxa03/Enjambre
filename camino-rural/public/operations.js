@@ -92,7 +92,7 @@
     if(file.size>650000)throw Error('Elegí una foto JPEG o PNG de hasta 650 KB.');
     return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('No se pudo leer la foto.'));reader.readAsDataURL(file);});
   }
-  function manageControl(parent,notice,reload){
+  function manageControl(parent,notice,reload,{combine=false}={}){
     const panel=node('details');panel.append(node('summary','Gestionar aviso · '+notice.phase));parent.append(panel);
     async function manage(action,extra={}){
       const res=await fetch('/api/manage',{method:'POST',headers:{'X-Notebook':localStorage.getItem('camino.notebook'),'Content-Type':'application/json'},
@@ -103,9 +103,12 @@
       if(notice.kind==='oferta'){
         if(['publicado','preparado'].includes(notice.phase)){
           const suggestion=node('div');
-          button(panel,'Combinar solicitudes y comparar costos',async()=>{
+          let inFlight;
+          async function renderCombination(){
+            const container=combine?parent:panel;
             const res=await fetch('/api/combinations?trip='+encodeURIComponent(notice.id),{headers:{'X-Notebook':localStorage.getItem('camino.notebook')}});
             const data=await res.json();if(!res.ok)throw Error(data.error);
+            if(!container.isConnected)return;
             suggestion.replaceChildren(node('p','Acordado $'+data.confirmed+' · Mínimo $'+data.minimum));
             if(data.items.length){
               suggestion.append(node('p','Si se aceptan juntos: $'+data.projected+' en total · '+(data.reaches?'Alcanza el mínimo':'Por debajo del mínimo')));
@@ -115,8 +118,17 @@
               const {renderTripEconomics}=await import('/trip-economics.js');
               renderTripEconomics(suggestion,data.economics);
             }else suggestion.append(node('p','La comparación necesita una ruta verificada. Podés reintentar o usar el simulador con tus distancias.'));
-          });
-          panel.append(suggestion);
+          }
+          function compare(){
+            // El control y la búsqueda automática comparten la consulta en curso.
+            return inFlight??=(renderCombination().finally(()=>{inFlight=null;}));
+          }
+          button(panel,'Combinar solicitudes y comparar costos',compare);
+          if(combine){
+            parent.append(suggestion);
+            suggestion.append(node('p','Comparando solicitudes para este viaje…'));
+            void compare().catch(error=>suggestion.replaceChildren(node('p',error.message)));
+          }else panel.append(suggestion);
         }
         const minimum=field(panel,'Remuneración mínima ($)','number');minimum.min='0';
         button(panel,'Guardar mínimo',()=>{if(!minimum.value)throw Error('Indicá un mínimo.');return manage('minimum',{minimumFee:Number(minimum.value)});});

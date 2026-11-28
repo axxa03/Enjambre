@@ -1,4 +1,5 @@
 [
+  {"version":"0.14.0","changes":["El chat propone combinaciones de pedidos compatibles dentro de cada página de búsqueda del borrador y compara la ruta conjunta y el ingreso estimado.","Los viajes publicados muestran automáticamente en el chat la combinación de solicitudes recibidas con su comparación de costos."]},
   {"version":"0.13.1","changes":["Al confirmar los puntos de un borrador, el chat consulta automáticamente viajes u órdenes compatibles. Los viajes sin publicar también se evalúan por corredor, capacidad, horarios, ruta y estimación de tarifa."]},
   {"version":"0.13.0","changes":["El chat abre la ficha de revisión y consulta pedidos u ofertas reales. Presenta las coincidencias de los avisos publicados con sus controles de cotización y propuesta dentro de la conversación."]},
   {"version":"0.12.2","changes":["El chat distingue el alta de pedidos y ofertas de la búsqueda de coincidencias e indica cómo revisar y publicar el aviso desde la conversación."]},

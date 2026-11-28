@@ -40,6 +40,8 @@ globalThis.fetch=async(uri,opts)=>{
       return Response.json({choices:[{message:{content:'{"action":"review"}'},finish_reason:'stop'}]});
     if(review&&prompt==='Buscá coincidencias para mis pedidos')
       return Response.json({choices:[{message:{content:'{"action":"matches","kind":"pedido"}'},finish_reason:'stop'}]});
+    if(review&&prompt==='Combiná las solicitudes para mi viaje')
+      return Response.json({choices:[{message:{content:'{"action":"combinations"}'},finish_reason:'stop'}]});
     let data;
     if(prompt==='Guardar camioneta')data={kind:'vehiculo',vehicle};
     else if(prompt==='Ofrecer viaje'){
@@ -227,6 +229,15 @@ try{
   await driver.getByText(/Gestionar aviso · publicado/).click();
   assert.equal(await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).inputValue(),'2099-01-10T11:15');
   await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.049,-61.019]]);
+  // Los tres pedidos caben por separado. El de 45 kg impide cualquier
+  // combinación que lo incluya con los otros dos en un viaje de 50 kg.
+  for(const kg of [15,45]){
+    const response=await worker.fetch(new Request(base+'/api/notices',{method:'POST',headers:{'X-Notebook':crypto.randomUUID()},
+      body:JSON.stringify({...common,id:crypto.randomUUID(),alias:'Otro vecino QA',kind:'pedido',detail:'Caja adicional',
+        quantity:1,kg,lengthM:.5,widthM:.4,heightM:.3,logisticsConfirmed:true,cargo:{safety:'ordinaria',category:'general',needs:[]},
+        coordinates:{origin:[-32.02,-61.01],destination:[-32.05,-61.02]}})}),env);
+    assert.equal(response.status,200,await response.text());
+  }
   // El viaje todavía está en borrador. La confirmación de puntos dispara
   // por sí sola la consulta vial y de capacidad sobre el pedido publicado.
   await preview(driver,'Ofrecer viaje');
@@ -236,7 +247,11 @@ try{
     await driver.waitForFunction(({key,latitude})=>document.getElementById('point-'+key).value.includes(String(latitude)),{key,latitude});
   }
   await driver.locator('#confirm-points').check();
-  await driver.locator('#draft-offers li').getByText(/10 kg/).waitFor();
+  const draftOptions=driver.locator('#draft-offers');
+  await draftOptions.getByText(/10 kg/).waitFor();
+  await draftOptions.getByText(/45 kg/).waitFor();
+  await draftOptions.getByText('Combinaciones verificadas').waitFor();
+  assert.equal(await draftOptions.getByText(/^Pedidos \d+ \+ \d+ ·/).count(),1);
   await driver.locator('#discard-preview').click();
 
   await neighbor.reload();
@@ -253,10 +268,9 @@ try{
   await neighbor.getByLabel('Mi propuesta de transporte ($, opcional)').fill('300');
   await click(neighbor,'Enviar contraoferta');
   await neighbor.locator('#operations h3').filter({hasText:'negociación'}).waitFor();
-  await driver.locator('#refresh').click();
-  await driver.getByText(/Gestionar aviso · publicado/).click();
-  await click(driver,'Combinar solicitudes y comparar costos');
-  const liveEconomics=driver.locator('#list .trip-economics, #chat-matches .trip-economics');
+  await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
+  await driver.locator('#send').click();
+  const liveEconomics=driver.locator('#chat-matches .trip-economics');
   await liveEconomics.getByRole('table').waitFor();
   assert.equal(await liveEconomics.getByLabel('Ingreso proyectado (ARS)').inputValue(),'300');
   assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);
