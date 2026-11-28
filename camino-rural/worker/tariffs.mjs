@@ -52,5 +52,9 @@ export function transportQuote(trip,order,route,policy){
   const occupation=Math.max(order.kg/trip.vehicle.maxKg,order.volume/trip.vehicle.volumeM3);
   const restrictions=(trip.vehicle.restrictions??[]).reduce((sum,r)=>sum+(policy.restrictionFees?.[r]??0),0);
   const subtotal=base+additional+order.kg*policy.perKg+order.volume*policy.perM3+occupation*policy.occupationFee+restrictions+policy.surcharge;
-  return {amount:Math.round(subtotal*policy.urgency.Normal*100)/100,base,additional,perKm,distances:route,fuelReference};
+  // El piso administrativo ajusta la cotización inicial. El mínimo del
+  // viajante sigue siendo una referencia para sumar ingresos de varios pedidos.
+  const beforeMinimum=subtotal*policy.urgency.Normal;
+  const amount=Math.round(Math.max(beforeMinimum,policy.minimum??0)*100)/100;
+  return {amount,base,additional,perKm,distances:route,fuelReference};
 }

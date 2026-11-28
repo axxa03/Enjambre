@@ -84,7 +84,11 @@ try{
   }
   assert.deepEqual((await call('/api/bookings',third)).notifications,[]);
   await call('/api/admin',driver,null,403);
-  await call('/api/admin',driver,{...demoPolicy,fuelPrices:{gasoil:1200},minimum:100},200,env.LOGISTICS_ADMIN_TOKEN);
+  const manualPolicy={...demoPolicy,fuelPrices:{gasoil:1200},minimum:100};
+  await call('/api/admin',driver,{...manualPolicy,minimum:100000},200,env.LOGISTICS_ADMIN_TOKEN);
+  assert.equal((await call('/api/notices/preview-offers',neighbor,{draft:order})).offers[0].amount,100000);
+  // Una cotización ya emitida conserva su valor durante el turno vigente.
+  assert.equal((await cmd(neighbor,{action:'consultar',trip:trip.id,shipment:order.id})).quote.amount,consulted.quote.amount);
   // Un peso central de 30 kg cabría en el viaje; su máximo confirmado de 52 kg no cabe.
   const bulky={...order,id:crypto.randomUUID(),estimate:{kg:52,lengthM:.8}};
   await call('/api/notices',third,bulky,400);
@@ -103,7 +107,8 @@ try{
   const rotatable={...tall,id:crypto.randomUUID(),cargo:order.cargo};
   await call('/api/notices',third,rotatable);
   assert.ok((await call('/api/notices',third)).matches.some(m=>m.id===trip.id&&m.mine===rotatable.id));
-  assert.ok((await cmd(third,{trip:trip.id,shipment:rotatable.id,action:'consultar'})).quote.amount>0);
+  assert.equal((await cmd(third,{trip:trip.id,shipment:rotatable.id,action:'consultar'})).quote.amount,100000);
+  await call('/api/admin',driver,manualPolicy,200,env.LOGISTICS_ADMIN_TOKEN);
   const reserved=sqlite.prepare('SELECT n.kg,c.volume_m3,c.details FROM notices n JOIN notice_capacity c ON n.id=c.notice_id WHERE n.id=?').get(bulky.id);
   assert.equal(reserved.kg,52);assert.ok(Math.abs(reserved.volume_m3-.8*.4*.3)<1e-10);
   assert.equal(JSON.parse(reserved.details).estimate.reported.kg,30);

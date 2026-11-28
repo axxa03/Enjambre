@@ -33,6 +33,13 @@ const national=validatePolicy({...demoPolicy,fuelPrices:{gasoil:1500},fuelRefere
 const configured=transportQuote({...trip,vehicle:{...trip.vehicle,restrictions:['lona']}},order,{originalMeters:100000,inside:0,outside:0,delivery:0},national);
 assert.equal(configured.amount,15100);
 assert.equal(configured.fuelReference.scope,'promedio nacional');
+const noDetour={originalMeters:100000,inside:0,outside:0,delivery:0};
+const floor=validatePolicy({...rate,minimum:11000});
+const belowFloor=transportQuote({...trip,minimumFee:25000},order,noDetour,floor);
+assert.equal(belowFloor.amount,11000);
+assert.equal(belowFloor.base,10000);
+assert.equal(transportQuote(trip,order,{...noDetour,inside:10000},floor).amount,12000);
+assert.equal(transportQuote({...trip,vehicle:{...trip.vehicle,fuel:'otro'}},order,noDetour,floor).amount,null);
 assert.throws(()=>validatePolicy({...national,fuelReferences:{gasoil:{...ref,date:'2026-02-30'}}}));
 const saved=globalThis.fetch;
 try{
