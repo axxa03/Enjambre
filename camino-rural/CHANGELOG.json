@@ -1,4 +1,5 @@
 [
+  {"version":"0.21.11","changes":["Permite mostrar las zonas que seguís en el mapa comunitario y centrar cada zona desde la bandeja."]},
   {"version":"0.21.10","changes":["Actualiza automáticamente las alertas de caminos en el chat mientras la pestaña está visible."]},
   {"version":"0.21.9","changes":["Agrega accesos directos a los viajes y pedidos activos del perfil junto al chat."]},
   {"version":"0.21.8","changes":["Vincula las alertas del recorrido confirmado a la ficha de pedido del vecino y a la ficha de viaje del viajante."]},

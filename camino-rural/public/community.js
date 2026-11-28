@@ -112,8 +112,21 @@ async function inbox(){
     return li;
   }));
   if(!notifications.length)byId('inbox').append(node('li','No hay alertas vigentes para tus zonas y operaciones.'));
+  // La capa usa únicamente las zonas del perfil actual y se mantiene aparte
+  // del filtro de incidentes. Leaflet recibe el radio en metros.
+  followedZones?.clearLayers();
   byId('follows').replaceChildren(...follows.map(zone=>{
     const li=node('li',zone.label+' · '+zone.radius+' km ');
+    if(followedZones){
+      const [lon,lat]=zone.geometry.coordinates;
+      const circle=L.circle([lat,lon],{radius:zone.radius*1000,color:'#314b86',fillOpacity:.08,dashArray:'6 4'})
+        .bindTooltip(node('span',zone.label)).addTo(followedZones);
+      li.append(button('Ver zona en el mapa',()=>{
+        followedZones.addTo(map);
+        map.fitBounds(circle.getBounds(),{padding:[20,20],maxZoom:14});
+        byId('map').scrollIntoView({block:'center'});
+      }));
+    }
     li.append(button('Dejar de seguir',async()=>{await api({mode:'follows'},{key:zone.key,remove:true});await inbox();}));
     return li;
   }));
@@ -511,10 +524,13 @@ async function communityGps(){
   const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,()=>reject(Error('No pudimos acceder a tu GPS.')), {timeout:12000}));
   return [coords.longitude,coords.latitude];
 }
+let followedZones;
 if(window.L){
   map=L.map('map').setView([-38.2,-63.6],5);
   globalThis.roadTileLayer(L).addTo(map);
   layers=L.featureGroup().addTo(map);
+  followedZones=L.layerGroup();
+  L.control.layers({}, {'Zonas que seguís':followedZones},{collapsed:false}).addTo(map);
   map.on('click',({latlng})=>run(async()=>{
     if(!drawing)return;
     const gps=[latlng.lng,latlng.lat];
@@ -532,6 +548,7 @@ if(window.L){
 async function reset(){
   scope=byId('scope').value;
   generation++;
+  followedZones?.clearLayers();
   draft=null;drawing=null;editField=null;currentField=null;intention='auto';
   const url=new URL(location.href);
   if(scope==='armstrong')url.searchParams.set('scope',scope);else url.searchParams.delete('scope');

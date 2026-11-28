@@ -157,10 +157,19 @@ try{
   await adminPage.getByText('Simulador económico interno',{exact:true}).click();
   await adminPage.locator('#economics table').waitFor();
   await adminPage.close();
+  const followResponse=await worker.fetch(new Request(base+'/api/community?mode=follows',{
+    method:'POST',headers:{'X-Notebook':notebookKey},
+    body:JSON.stringify({key:crypto.randomUUID(),geometry:{type:'Point',coordinates:[-61.6,-32.78]},radius:2,label:'Zona de prueba'})
+  }),env);
+  assert.ok(followResponse.ok);
   await neighbor.locator('#draft').fill('Quiero avisar que el camino está inundado hoy');
   await neighbor.locator('#send').click();
   const roads=neighbor.frameLocator('#chat-roads-frame');
   await roads.getByText(/Quiero avisar que el camino/).waitFor();
+  await roads.getByRole('button',{name:'Ver zona en el mapa'}).click();
+  await roads.locator('#map .leaflet-overlay-pane path').first().waitFor({state:'attached'});
+  await roads.getByLabel('Zonas que seguís',{exact:true}).uncheck();
+  assert.equal(await roads.locator('#map .leaflet-overlay-pane path').count(),0);
   await neighbor.locator('#close-chat-roads').click();
   assert.ok(await neighbor.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   // Chrome genera el sonido: probamos MediaRecorder, multipart y la edición
