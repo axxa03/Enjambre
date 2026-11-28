@@ -1,4 +1,5 @@
 [
+  {"version":"0.22.1","changes":["Permite ofrecer viajes en chata, auto o camión con consumos parametrizados y sin registrar un vehículo."]},
   {"version":"0.22.0","changes":["Rediseña el inicio con accesos rápidos al chat, alertas de caminos y operaciones.","Reúne las alertas vigentes y el reporte de caminos en el inicio.","Acelera la simulación de Armstrong e incorpora mapa permanente, indicadores, conversaciones y actividad.","Mueve la versión, el changelog y el selector visual al pie."]},
   {"version":"0.21.12","changes":["Permite elegir Codex CLI o Groq en el chat, usa Groq como respaldo y muestra el modelo que respondió."]},
   {"version":"0.21.11","changes":["Permite mostrar las zonas que seguís en el mapa comunitario y centrar cada zona desde la bandeja."]},

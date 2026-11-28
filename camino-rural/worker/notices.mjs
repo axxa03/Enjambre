@@ -3,7 +3,7 @@ import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoad
 import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
-import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
+import {offerCapacity,positiveMeasure,resolveOfferVehicle} from './vehicles.mjs';
 import {logisticsRoute,NoFeasibleRoute,RouteSearchLimit} from './planner.mjs';
 // Las sugerencias admiten desvíos más amplios que el corredor tarifario de 2 km.
 const discoveryRadiusKm=5;
@@ -39,11 +39,10 @@ function orderCapacity(n,policy,estimateConfirmed){
 
 // La ficha y la publicación construyen la misma capacidad y salida de regreso.
 async function prepareTrip(env,owner,draft,starts,ends){
-  if(typeof draft.vehicleId!=='string'||!Number.isFinite(draft.minimumFee)||draft.minimumFee<0)
+  if(!Number.isFinite(draft.minimumFee)||draft.minimumFee<0)
     throw Error('Seleccioná tu vehículo e indicá la remuneración mínima.');
-  const vehicle=await readOwnedVehicle(env.DB,owner,draft.vehicleId);
-  if(!vehicle)throw Error('Registrá y seleccioná un vehículo de tu perfil.');
-  const free=offerCapacity(vehicle,draft.loads,draft.kg);
+  const {vehicle,loads}=await resolveOfferVehicle(env.DB,owner,draft);
+  const free=offerCapacity(vehicle,loads,draft.kg);
   const {origin,destination}=draft.coordinates;
   const stops=[origin,destination];
   let returnStarts=null;
@@ -56,7 +55,7 @@ async function prepareTrip(env,owner,draft,starts,ends){
   const response=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
   const route=response.ok?(await response.json()).route:null;
   return {volume:free.volumeM3,details:{returnStarts,baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,
-    vehicle,vehicleId:draft.vehicleId,loads:draft.loads,minimumFee:draft.minimumFee,returnToStart:draft.returnToStart===true}};
+    vehicle,vehicleType:draft.vehicleType,vehicleId:draft.vehicleType?undefined:draft.vehicleId,loads,minimumFee:draft.minimumFee,returnToStart:draft.returnToStart===true}};
 }
 
 async function matchingTripOrders(env,trip,offset,frontier,policy,{reserved=[],agreedIncome=0,searchRevision}={}){

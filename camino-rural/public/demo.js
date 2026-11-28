@@ -628,7 +628,9 @@ async function reviewNotice(messages){
     pending={...data,id:crypto.randomUUID()};
     // El modelo puede omitir datos aun cuando devuelve JSON bien formado.
     // Pedir una aclaración antes de presentar una ficha imposible de guardar.
-    if(data.kind==='oferta'&&(!savedFleet.some(v=>v.id===data.vehicleId)||!Array.isArray(data.loads)||!Number.isFinite(data.minimumFee)))throw Error('Indicá el vehículo registrado, la carga por sector y el mínimo que querés recibir.');
+    const hasGenericVehicle=['auto','pickup','truck'].includes(data.vehicleType)&&Number.isFinite(data.availableVolumeM3);
+    const hasSavedVehicle=savedFleet.some(v=>v.id===data.vehicleId)&&Array.isArray(data.loads);
+    if(data.kind==='oferta'&&(!Number.isFinite(data.minimumFee)||!(hasGenericVehicle||hasSavedVehicle)))throw Error('Indicá el tipo de vehículo, el espacio libre y el mínimo que querés recibir.');
     if(data.kind==='pedido'&&(!Number.isSafeInteger(data.quantity)||![data.lengthM,data.widthM,data.heightM].every(n=>Number.isFinite(n)&&n>0)))throw Error('Indicá la cantidad y el largo, ancho y alto por unidad.');
 
     if(data.kind==='pedido'&&(!data.cargo||data.cargo.safety!=='ordinaria'||!data.cargo.category||!Array.isArray(data.cargo.needs)))throw Error('Confirmá en el chat la categoría, si la carga es legal y no peligrosa y cómo debe transportarse.');
@@ -644,13 +646,13 @@ async function reviewNotice(messages){
     if(data.kind==='oferta'){
       // El espacio libre depende también de la carga propia en los sectores
       // cerrados. Usamos la misma validación del servidor que al publicar.
-      const response=await fetch('/api/vehicles/capacity',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:data.vehicleId,loads:data.loads,kg:data.kg})});
+      const response=await fetch('/api/vehicles/capacity',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:data.vehicleId,vehicleType:data.vehicleType,availableVolumeM3:data.availableVolumeM3,loads:data.loads,kg:data.kg})});
       const capacity=await response.json();
       if(!response.ok)throw Error(capacity.error||'No se pudo verificar la capacidad del vehículo.');
       const selected=savedFleet.find(v=>v.id===data.vehicleId)?.vehicle;
-      el('summary').textContent+=' · '+(selected?[selected.brand,selected.model].join(' '):'Vehículo sin identificar')+' · Mínimo $'+data.minimumFee;
+      el('summary').textContent+=' · '+({auto:'Auto',pickup:'Chata',truck:'Camión'}[data.vehicleType]||(selected?[selected.brand,selected.model].join(' '):'Vehículo sin identificar'))+' · Mínimo $'+data.minimumFee;
       const measure=new Intl.NumberFormat('es-AR',{maximumSignificantDigits:12});
-      el('summary').textContent+=' · Capacidad del vehículo: '+measure.format(capacity.maxKg)+' kg y '+measure.format(capacity.volumeM3)+' m³';
+      if(!data.vehicleType)el('summary').textContent+=' · Capacidad del vehículo: '+measure.format(capacity.maxKg)+' kg y '+measure.format(capacity.volumeM3)+' m³';
       el('summary').textContent+=' · Espacio disponible: '+measure.format(capacity.free.kg)+' kg y '+measure.format(capacity.free.volumeM3)+' m³';
       for(const c of data.loads||[])el('summary').textContent+=' · '+c.name+': '+c.kg+' kg y '+c.volumeM3+' m³ ocupados ('+(c.available?'habilitado':'cerrado')+')';
     }else{
@@ -738,8 +740,8 @@ function offerSearchDraft(draft){
   const {kind,start,end,kg}=draft;
   const input={kind,start,end,kg,origin:draft.origin,destination:draft.destination,coordinates:{origin,destination}};
   if(kind==='oferta'){
-    const {vehicleId,loads,minimumFee}=draft;
-    return {...input,vehicleId,loads,minimumFee,returnToStart:el('return-to-start').checked,returnStart:el('return-start').value};
+    const {vehicleId,vehicleType,availableVolumeM3,loads,minimumFee}=draft;
+    return {...input,vehicleId,vehicleType,availableVolumeM3,loads,minimumFee,returnToStart:el('return-to-start').checked,returnStart:el('return-start').value};
   }
   const {quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared}=draft;
   return {...input,quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared};

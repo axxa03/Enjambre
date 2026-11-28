@@ -1,8 +1,4 @@
-const profiles = {
-  auto: {label: 'Auto a nafta', fuel: 'nafta', consumption: 10, depreciation: 100},
-  pickup: {label: 'Chata a nafta', fuel: 'nafta', consumption: 9, depreciation: 150},
-  truck: {label: 'Camión mediano a gasoil', fuel: 'gasoil', consumption: 24, depreciation: 300},
-};
+import {profiles} from './vehicle-presets.mjs';
 const surfaces = ['Asfalto', 'Ripio', 'Tierra'];
 const money = new Intl.NumberFormat('es-AR', {style: 'currency', currency: 'ARS', maximumFractionDigits: 2});
 const number = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 3});

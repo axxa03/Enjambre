@@ -58,6 +58,11 @@ try{
     assert.ok(html.includes('v'+version)&&!html.includes('{{VERSION}}'));
   }
   assert.equal((await call('/api/version',driver)).version,version);
+  // Un perfil sin vehículos puede revisar el espacio que declaró para su viaje.
+  for(const vehicleType of ['auto','pickup']){
+    const capacity={vehicleType,kg:42,availableVolumeM3:.7};
+    assert.deepEqual(await call('/api/vehicles/capacity',third,capacity),{free:{kg:42,volumeM3:.7},maxKg:42,volumeM3:.7});
+  }
   const compartment=truck.compartments[0];
   const registerBay=(bay,status)=>call('/api/vehicles',driver,{id:vehicleId,vehicle:{...truck,equipment:['posición vertical'],compartments:[bay]}},status);
   await registerBay({...compartment,lengthM:1},400);
@@ -377,5 +382,15 @@ try{
   const shifted=(await call('/api/notices',driver)).mine.find(notice=>notice.id===roundTrip.id);
   assert.equal(shifted.starts,Date.parse('2099-01-11T10:00:00-03:00'));
   assert.equal(shifted.returnStarts,Date.parse('2099-01-11T11:30:00-03:00'));
+  // La publicación guarda el consumo de referencia sin crear una ficha.
+  for(const [vehicleType,consumption] of [['auto',10],['pickup',9]]){
+    const {vehicleId,loads,...generic}=trip;
+    const id=crypto.randomUUID();
+    await call('/api/notices',third,{...generic,id,vehicleType,availableVolumeM3:.7});
+    const stored=JSON.parse(sqlite.prepare('SELECT details FROM notice_capacity WHERE notice_id=?').get(id).details);
+    assert.equal(stored.vehicleType,vehicleType);
+    assert.equal(stored.vehicle.litersPer100Km,consumption);
+    assert.equal(stored.vehicleId,undefined);
+  }
   console.log('Worker completo: oferta, acuerdo, confirmación, capacidad, plazos, código, liquidación, historial privado y administración verificados.');
 }finally{globalThis.fetch=originalFetch;Date.now=originalNow;sqlite.close();}

@@ -1,3 +1,4 @@
+import {profiles} from './vehicle-presets.mjs';
 import {cargoClasses,validConditions} from './cargo.mjs';
 const fleetError=(message,status=400)=>Response.json({error:message},{status});
 // Los datos técnicos los declara el titular. El servidor valida la ficha antes
@@ -60,6 +61,23 @@ export function offerCapacity(vehicle,loads,kg){
   return free;
 }
 
+// Los perfiles genéricos aportan el consumo de referencia. La capacidad sale
+// del espacio libre declarado para este viaje y nunca de una ficha ficticia.
+export async function resolveOfferVehicle(db,owner,{vehicleType,vehicleId,loads,kg,availableVolumeM3}){
+  if(vehicleType!==undefined){
+    if(typeof vehicleType!=='string'||!Object.hasOwn(profiles,vehicleType)||!positiveMeasure(kg)||!positiveMeasure(availableVolumeM3))
+      throw Error('Indicá el tipo de vehículo, los kilos y el volumen libres.');
+    const profile=profiles[vehicleType];
+    const name='Espacio disponible';
+    const vehicle={name,fuel:profile.fuel,litersPer100Km:profile.consumption,maxKg:kg,volumeM3:availableVolumeM3,
+      compartments:[{name,maxKg:kg,volumeM3:availableVolumeM3}],restrictions:[]};
+    return {vehicle,loads:[{name,available:true,kg:0,volumeM3:0}]};
+  }
+  const vehicle=typeof vehicleId==='string'&&owner?await readOwnedVehicle(db,owner,vehicleId):null;
+  if(!vehicle)throw Object.assign(Error('Indicá si vas en auto, chata o camión.'),{status:404});
+  return {vehicle,loads};
+}
+
 export async function vehicles(request,env,capacityOnly=false){
   const owner=request.headers.get('X-Notebook');
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner||''))return fleetError('Falta el perfil del navegador.',401);
@@ -68,13 +86,13 @@ export async function vehicles(request,env,capacityOnly=false){
   if(request.method==='POST'){
     let input;
     try{input=await request.json();}catch{return fleetError('Ficha inválida.');}
-    if(!input||typeof input.id!=='string'||!/^[a-f0-9-]{36}$/.test(input.id))return fleetError('Identificador de vehículo inválido.');
+    if(!input||((!capacityOnly||input.vehicleType===undefined)&&(typeof input.id!=='string'||!/^[a-f0-9-]{36}$/.test(input.id))))return fleetError('Identificador de vehículo inválido.');
     if(capacityOnly){
-      const vehicle=await readOwnedVehicle(env.DB,owner,input.id);
-      if(!vehicle)return fleetError('Registrá y seleccioná un vehículo de tu perfil.',404);
-      let free;
-      try{free=offerCapacity(vehicle,input.loads,input.kg);}catch(error){return fleetError(error.message);}
-      return Response.json({free,maxKg:vehicle.maxKg,volumeM3:vehicle.volumeM3},{headers:{'Cache-Control':'no-store'}});
+      try{
+        const {vehicle,loads}=await resolveOfferVehicle(env.DB,owner,{...input,vehicleId:input.id});
+        const free=offerCapacity(vehicle,loads,input.kg);
+        return Response.json({free,maxKg:vehicle.maxKg,volumeM3:vehicle.volumeM3},{headers:{'Cache-Control':'no-store'}});
+      }catch(error){return fleetError(error.message,error.status);}
     }
     const issue=validateVehicle(input.vehicle);
     if(issue)return fleetError(issue);

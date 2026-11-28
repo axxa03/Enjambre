@@ -48,6 +48,10 @@ El [panel de alertas](http://127.0.0.1:4187/admin/caminos) requiere que el opera
 
 ### Probar el chat y el dictado
 
+Las ofertas pueden usar auto, chata o camión sin registrar un vehículo.
+El cálculo reutiliza el consumo parametrizado por tipo y toma el peso y el
+volumen disponibles que el conductor declara para ese viaje.
+
 Para usar Groq, configurá `GROQ_API_KEY` en la misma terminal antes de arrancar
 el servidor. Si ya lo arrancaste, detenelo y volvé a ejecutar el comando.
 

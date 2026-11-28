@@ -14,7 +14,7 @@ const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
-writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin','community-geometry','community'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
+writeFileSync('dist/server/index.js',['vehicle-presets','cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin','community-geometry','community'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/map-tiles.js'){
@@ -50,7 +50,7 @@ export default {async fetch(request,env){
    if(!isLogisticsAdmin(request,env))return bookingError('Se requiere acceso administrativo.',403);
    const headers={'Cache-Control':'no-store'};
    const sample=${JSON.stringify({...armstrong,economics:armstrongEconomics})};
-   if(path==='/api/admin/economics.js'&&request.method==='GET')return new Response(${JSON.stringify(read('worker/trip-economics-ui.mjs'))},{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+   if(path==='/api/admin/economics.js'&&request.method==='GET')return new Response(${JSON.stringify(read('worker/vehicle-presets.mjs')+read('worker/trip-economics-ui.mjs').replace(/^import .*?;\r?\n/gm,''))},{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
    if(path==='/api/admin/economics/trip'){
      const response=await combinationsApi(request,env,true);
      response.headers.set('Cache-Control','no-store');
