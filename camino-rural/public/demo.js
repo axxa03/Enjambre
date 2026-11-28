@@ -469,16 +469,29 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     el('chat-matches').replaceChildren();
     const list=el('list');list.replaceChildren();
     for(const own of data.mine)renderNotice(own,data.matches.filter(match=>match.mine===own.id),inChat(own,chatFilter));
-    if(window.L)void showRoadActivity(revision).catch(()=>{});
+    const tripMap=el('trip-map');
+    const ownActive=data.mine.filter(own=>own.ends>Date.now()&&!['cancelado','finalizado'].includes(own.phase));
+    tripMap.hidden=!window.L||!ownActive.some(own=>own.kind==='oferta'&&own.geometry?.length>1);
+    if(window.L)void showRoadActivity(revision,ownActive,tripMap).catch(()=>{});
     if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
   }finally{if(revision===boardRevision)boardLoading=false;}
 }
 
-async function showRoadActivity(revision){
-  const response=await fetch('/api/community?mode=notifications',{headers:{'X-Notebook':notebook},cache:'no-store'});
-  if(!response.ok||revision!==boardRevision)return;
-  const {notifications}=await response.json();
+async function showRoadActivity(revision,ownActive,tripMap){
+  // El mapa sigue disponible si la consulta de alertas falla.
+  let notifications=[];
+  try{
+    const response=await fetch('/api/community?mode=notifications',{headers:{'X-Notebook':notebook},cache:'no-store'});
+    if(response.ok)({notifications}=await response.json());
+  }catch{/* Los recorridos propios ya se cargaron. */}
   if(revision!==boardRevision)return;
+  if(!tripMap.hidden){
+    const {showContextMap}=await import('/context-map.js');
+    if(revision!==boardRevision)return;
+    showContextMap(tripMap,ownActive,notifications,window.L,id=>{
+      noticeRows.get(id)?.scrollIntoView({block:'center'});
+    },id=>openRoads('road_context','',id));
+  }
   for(const item of notifications){
     for(const id of item.operations){
       const row=noticeRows.get(id);

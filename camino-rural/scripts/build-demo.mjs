@@ -65,6 +65,7 @@ export default {async fetch(request,env){
  if(path==='/api/preview'||path==='/api/voz')return groq(request,env,path);
  if(path==='/')return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
  if(path==='/armstrong.json')return Response.json(${JSON.stringify(armstrong)});
+ if(path==='/context-map.js')return new Response(${JSON.stringify(read('public/context-map.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
  if(path==='/armstrong-activity.js')return new Response(${JSON.stringify(read('public/armstrong-activity.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
  if(path==='/demo.js')return new Response(js,{headers:{'content-type':'text/javascript; charset=utf-8'}});
  return new Response('No encontrado',{status:404});

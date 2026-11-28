@@ -123,6 +123,6 @@ Groq admite hasta tres secretos de servidor para chat, revisión y dictado: `GRO
 
 ## Experiencia contextual
 
-El chat abre el reporte comunitario con el texto inicial. Se usa el mismo perfil del navegador y la misma base de datos que en Caminos y alertas. Las fichas de traslado muestran los avisos relacionados; sus mapas permiten activar o desactivar la capa vial. Entrar a Caminos y alertas desde el menú permite explorar otras zonas con ubicaciones aproximadas. El autor, la administración y los participantes de una operación afectada pueden consultar la geometría detallada.
+El chat abre el reporte comunitario con el texto inicial. Se usa el mismo perfil del navegador y la misma base de datos que en Caminos y alertas. Quien tiene un viaje vigente con recorrido verificado puede abrir un mapa de sus operaciones y filtrar viajes, pedidos, puntos y alertas. Las fichas de traslado muestran los avisos relacionados; sus mapas permiten activar o desactivar la capa vial. Entrar a Caminos y alertas desde el menú permite explorar otras zonas con ubicaciones aproximadas. El autor, la administración y los participantes de una operación afectada pueden consultar la geometría detallada.
 
 La demostración de actividad de Armstrong corre en memoria, con personajes ficticios, y se reinicia sin recargar. El simulador económico está en /admin y su interfaz y API requieren LOGISTICS_ADMIN_TOKEN. Sus ejemplos usan el motor tarifario que también cotiza traslados. El consumo y la depreciación editados con fines de comparación no se guardan como política.

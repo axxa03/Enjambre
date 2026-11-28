@@ -229,6 +229,14 @@ try{
     if(prompt==='Enviar caja')assert.deepEqual(payload.coordinates,{origin:points[0],destination:[-32.05,-61.02]});
   }
   await publish(driver,'Ofrecer viaje','Viajante QA',[[-32,-61],[-32.1,-61]]);
+  await driver.locator('#trip-map > summary').click();
+  await driver.locator('#trip-map').getByText('Retiros y entregas',{exact:true}).waitFor();
+  const trips=driver.locator('#trip-map').getByLabel('Viajes',{exact:true});
+  await trips.uncheck();
+  assert.equal(await driver.locator('#trip-map .leaflet-overlay-pane path').count(),0);
+  await trips.check();
+  await driver.locator('#trip-map .leaflet-overlay-pane path').first().waitFor({state:'attached'});
+  assert.equal(await neighbor.locator('#trip-map').isVisible(),false);
   // El dueño puede corregir su viaje antes de abrir la negociación.
   // Recargar la página prueba la persistencia de la edición en el Worker.
   await driver.getByText(/Gestionar aviso · publicado/).click();
