@@ -1,0 +1,110 @@
+:root {
+  color-scheme: only light;
+
+  /* Marca */
+  --brand-green: #367C2B;
+  --brand-green-hover: #1B4D1B;
+  --brand-green-pressed: #256522;
+  --brand-green-light: #78BB6B;
+  --brand-green-soft: #EAF4E6;
+  --brand-green-subtle: #F5FAF2;
+  --brand-green-border: #D0E8C8;
+  --brand-yellow: #FFDE00;
+  --brand-yellow-hover: #FFE84A;
+  --brand-yellow-pressed: #E6C900;
+
+  /* Superficies y texto */
+  --bg: #F5F6F5;
+  --bg-secondary: #F0F2EF;
+  --surface: #FFFFFF;
+  --surface-hover: #F5FAF2;
+  --border: #DCDDDA;
+  --border-subtle: #E8EAE6;
+  --text-primary: #2C2C2C;
+  --text-secondary: #626862;
+  --text-tertiary: #858B85;
+  --text-disabled: #A6AAA6;
+
+  /* Estados */
+  --success: #256522;
+  --success-bg: #EAF4E6;
+  --success-border: #D0E8C8;
+  --warning: #7A6000;
+  --warning-icon: #A17B00;
+  --warning-bg: #FFF9D9;
+  --warning-border: #FFF080;
+  --danger: #B42318;
+  --danger-bg: #FCE8E6;
+  --danger-border: #F5C2BE;
+  --info: #245A9B;
+  --info-bg: #EAF2FF;
+  --info-border: #C5D9F7;
+  --neutral: #626862;
+  --neutral-bg: #F0F2EF;
+  --neutral-border: #DCDDDA;
+
+  /* Interacción */
+  --focus-ring: #A6D49A;
+  --disabled-bg: #DCDDDA;
+  --disabled-text: #858B85;
+
+  /* Gráficos y mapas */
+  --chart-1: #367C2B;
+  --chart-2: #FFDE00;
+  --chart-3: #245A9B;
+  --chart-4: #78BB6B;
+  --chart-5: #626862;
+  --chart-6: #A6D49A;
+  --chart-7: #C49A00;
+  --chart-8: #DCDDDA;
+}
+
+body { background: var(--bg); color: var(--text-primary); }
+input, select, textarea, button {
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  accent-color: var(--brand-green);
+}
+button:enabled:hover { background: var(--surface-hover); }
+button:enabled:active { background: var(--brand-green-soft); }
+button.primary:enabled {
+  color: var(--surface);
+  background: var(--brand-green);
+  border-color: var(--brand-green);
+}
+button.primary:enabled:hover { background: var(--brand-green-hover); }
+button.primary:enabled:active { background: var(--brand-green-pressed); }
+button:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  cursor: default;
+}
+/* El borde interior oscuro mantiene visible el foco sobre superficies claras. */
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--brand-green-hover);
+}
+
+/* Los globos y controles de Leaflet se generan fuera del HTML de cada pantalla. */
+.leaflet-container { background: var(--bg-secondary); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip, .leaflet-tooltip,
+.leaflet-container .leaflet-bar a, .leaflet-control-layers {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.leaflet-container .leaflet-bar a:hover {
+  background: var(--surface-hover);
+}
+.leaflet-container .leaflet-bar a.leaflet-disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+}
+.leaflet-container a { color: var(--brand-green-hover); }
+
+/* Leaflet usa texto sin saltos por defecto. Los pedidos deben caber en un mapa angosto. */
+.leaflet-tooltip.property-tooltip {
+  max-width: min(14rem, 48vw);
+  white-space: normal;
+}

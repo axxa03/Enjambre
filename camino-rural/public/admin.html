@@ -1,0 +1,26 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administración · Camino Rural</title>
+<!-- Igual que en la web principal, el navegador integrado debe respetar la paleta clara. -->
+<meta name="darkreader-lock"><meta name="color-scheme" content="light">
+<link rel="stylesheet" href="/theme.css">
+<style>body{font:1rem/1.5 system-ui;max-width:65rem;margin:auto;padding:1rem}input,button,textarea{font:inherit;padding:.5rem}textarea{width:95%;min-height:20rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;color:var(--brand-green)}
+#status[data-state="success"]{color:var(--success)}
+#status[data-state="error"]{color:var(--danger)}</style>
+<header><strong>Camino Rural · v{{VERSION}}</strong></header><h1>Administración</h1><label>Clave de administración <input id="key" type="password" autocomplete="off"></label> <button class="primary" id="open">Ingresar</button><output id="status" aria-live="polite"></output>
+<section id="panel" hidden><h2>Métricas</h2><pre id="metrics"></pre><details><summary>Configuración logística y tarifaria</summary><p>Importes en pesos argentinos. Cargá el precio manual por litro para cada combustible que se use en los viajes. Los factores del corredor se reservan para la regla de segmentación pendiente. En prohibitedCargo podés excluir categorías: general, alimentos, repuestos, herramientas, insumos rurales u otro.</p><textarea id="policy" aria-label="Configuración JSON"></textarea><button class="primary" id="save">Guardar configuración</button></details><div id="records"></div></section>
+<script>
+const by=id=>document.getElementById(id);
+async function load(save){
+ try{
+  const config=save?JSON.parse(by('policy').value):undefined;
+  const res=await fetch('/api/admin',{method:save?'POST':'GET',headers:{Authorization:'Bearer '+by('key').value,'Content-Type':'application/json'},body:save?JSON.stringify(config):undefined,cache:'no-store'});
+  const data=await res.json();if(!res.ok)throw Error(data.error);
+  by('panel').hidden=false;by('metrics').textContent=Object.entries(data.metrics).map(([k,v])=>k+' · '+v).join('\n');by('policy').value=JSON.stringify(data.policy,null,2);
+  const list=by('records');list.replaceChildren();
+  for(const [key,title] of [['profiles','Usuarios'],['notices','Viajes y pedidos'],['matches','Coincidencias detectadas'],['operations','Ofertas y rutas'],['policyHistory','Cambios de configuración'],['history','Actividad, cancelaciones e incidencias'],['errors','Errores de matching']]){
+   const group=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('pre');label.textContent=title+' ('+data[key].length+')';content.textContent=JSON.stringify(data[key],null,2);group.append(label,content);list.append(group);
+  }
+  by('status').dataset.state='success';by('status').textContent=save?'Configuración guardada.':'';
+ }catch(e){by('status').dataset.state='error';by('status').textContent=e.message;if(!save)by('panel').hidden=true;}
+}
+by('open').onclick=()=>load(false);by('save').onclick=()=>load(true);
+</script></html>

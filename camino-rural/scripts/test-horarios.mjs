@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {serviceStart,validateHours,orderStops} from '../worker/calendar.mjs';
+const t=s=>Date.parse(s+'-03:00');
+const hours=validateHours({week:Array.from({length:7},()=>[['09:00','12:00'],['15:00','18:00']]),special:{'2099-01-10':[]}});
+assert.equal(serviceStart(t('2099-01-09T11:55'),t('2099-01-09T18:00'),10,hours),t('2099-01-09T15:00'));
+assert.equal(serviceStart(t('2099-01-10T08:00'),t('2099-01-10T18:00'),10,hours),null);
+assert.equal(serviceStart(t('2099-01-10T08:00'),t('2099-01-11T18:00'),10,hours),t('2099-01-11T09:00'));
+assert.throws(()=>validateHours({week:[],special:{}}));
+const n={coordinates:{origin:[-32,-61]},pickups:[{name:'Ferretería',merchant:true,serviceMinutes:5,hours,hoursConfirmed:true},{name:'Campo',merchant:false,serviceMinutes:3,point:[-32.1,-61.1]}]};
+assert.equal(orderStops(n).length,2);
+assert.throws(()=>orderStops({...n,pickups:[n.pickups[0],{...n.pickups[1],point:null}]}));
+console.log('Horarios partidos, feriados, esperas y coordenadas por retiro verificados.');

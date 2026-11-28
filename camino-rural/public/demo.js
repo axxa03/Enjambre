@@ -1,0 +1,506 @@
+const el = id => document.getElementById(id);
+// Pins represent building clusters identified in the satellite image. Routed stops use separate road coordinates.
+// Property names and requests are fictional. Keep coordinates/order aligned with armstrong.json.
+const properties = [
+  {name:'La Querencia · tu estancia', point:[-32.7352, -61.734389], order:null},
+  {name:'Los Aromos', point:[-32.718011, -61.731428], order:'2 bolsas de alimento balanceado'},
+  {name:'La Esperanza', point:[-32.753761, -61.702611], order:'Un repuesto para la sembradora'},
+  {name:'El Molino · vecino cercano', point:[-32.736139, -61.724711], order:'Una caja de mercadería'}
+];
+const home=properties[0].point, town=[-32.781982,-61.601996];
+// The town is always waypoint 1: compare complete round trips, never home-to-home alone.
+const scenarios={
+  door:{points:[home,town,properties[2].point,properties[1].point,properties[3].point,home],description:'Volvés de Armstrong, entregás en La Esperanza y Los Aromos, te desviás a El Molino y regresás a tu estancia.'},
+  neighbor:{points:[home,town,properties[2].point,properties[1].point,home],description:'Entregás en La Esperanza y Los Aromos. El vecino de El Molino pasa por tu estancia a buscar la mercadería; su traslado no está incluido en estos kilómetros.'}
+};
+let scenario='door';
+let points, revision = 0, busy = false;
+function setupMap() {
+  const map = L.map('map');
+  const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'});
+  const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imágenes © Esri y colaboradores'}).addTo(map);
+  L.control.layers({'Satélite':satellite,'Caminos OSM':streets}).addTo(map);
+  map.attributionControl.addAttribution('Recorrido © OpenStreetMap contributors');
+  const pins = L.layerGroup().addTo(map), lines = L.layerGroup().addTo(map);
+  function bindPropertyDetails(marker, property) {
+    function card(showContact) {
+      const content=document.createElement('div');
+      const title=document.createElement('strong');
+      title.textContent=property.name;
+      const delivery=points.findIndex(point=>point[0]===property.point[0]&&point[1]===property.point[1]);
+      const stop=!property.order?'Salida y regreso del ejemplo':
+        delivery>=2&&delivery<points.length-1?'Entrega '+(delivery-1):
+        scenario==='neighbor'&&property===properties[3]?'Retiro en La Querencia':'Fuera del recorrido actual';
+      content.append(title,document.createElement('br'),stop);
+      if(property.order)content.append(document.createElement('br'),'Pedido: '+property.order);
+      if(showContact)content.append(document.createElement('br'),'WhatsApp: sin número asociado en esta demo.');
+      return content;
+    }
+    // El cursor muestra una ficha breve. El toque y la pulsación larga abren el mismo globo,
+    // así el contacto también es accesible con un clic normal o con teclado en los pines.
+    marker.bindTooltip(()=>card(false),{className:'property-tooltip'});
+    // Reservá espacio para los controles superiores y la atribución inferior en pantallas angostas.
+    marker.bindPopup(()=>card(true),{
+      maxWidth:240,
+      autoPanPaddingTopLeft:[12,76],
+      autoPanPaddingBottomRight:[12,44]
+    });
+    marker.on('popupopen',()=>marker.closeTooltip());
+    marker.on('contextmenu',()=>marker.openPopup());
+    return marker;
+  }
+  // Los puntos amarillos conservan la ficha aunque se mueva el pin del recorrido.
+  const propertyMarkers=properties.map(property=>bindPropertyDetails(
+    L.circleMarker(property.point,{radius:12,color:'var(--brand-green-hover)',fillColor:'var(--chart-2)',fillOpacity:1}).addTo(map),property));
+  properties.forEach((property,index)=>{
+    const item=document.createElement('li');
+    const focus=document.createElement('button');
+    focus.textContent=property.name;
+    focus.onclick=()=>{
+      map.setView(property.point,17);
+      propertyMarkers[index].openPopup();
+    };
+    item.append(focus,' · '+(property.order?property.order:'Salís al pueblo y volvés a casa'));
+    el('demo-orders').append(item);
+  });
+  function draw() {
+    // Every edit invalidates both polylines and any response still in flight.
+    revision++; pins.clearLayers(); lines.clearLayers();
+    points.forEach((p,i) => {
+      if(i===points.length-1&&JSON.stringify(p)===JSON.stringify(points[0]))return;
+      const label=i===0?'Tu estancia · salida y regreso':i===1?'Armstrong · compras':i===points.length-1?'Regreso':'Entrega '+(i-1);
+      // Leaflet cierra el globo anterior al abrir otro. Así funciona también al tocar o usar Enter.
+      const property=properties.find(({point})=>point[0]===p[0]&&point[1]===p[1]);
+      const marker=L.marker(p,{draggable:true,alt:property?property.name+' · '+label:label}).addTo(pins);
+      if(property)bindPropertyDetails(marker,property);
+      else marker.bindPopup(label);
+      marker.on('dragend',e=>{
+      const pos=e.target.getLatLng();
+      // Dragging home keeps the round trip closed unless the end was edited separately.
+      if(i===0&&JSON.stringify(points.at(-1))===JSON.stringify(points[0]))points[points.length-1]=[pos.lat,pos.lng];
+      points[i]=[pos.lat,pos.lng]; draw();
+    });});
+    el('undo').disabled=points.length<=3;
+    el('result').textContent='Calculá para comparar distancia y tiempo.';
+  }
+  function reset(){scenario=el('scenario').value;points=structuredClone(scenarios[scenario].points);el('scenario-detail').textContent=scenarios[scenario].description;map.fitBounds([...points,...properties.map(p=>p.point)],{padding:[40,40]});draw();}
+  el('scenario').onchange=()=>{reset();el('calculate').click();};
+  map.on('click',({latlng})=>{
+    const p=[latlng.lat,latlng.lng], mode=el('mode').value;
+    if(mode==='start'){if(JSON.stringify(points.at(-1))===JSON.stringify(points[0]))points[points.length-1]=p;points[0]=p;}
+    else if(mode==='end')points[points.length-1]=p;
+    else if(points.length<13)points.splice(-1,0,p);
+    else {el('result').textContent='La muestra admite hasta diez paradas además del pueblo.';return;}
+    draw();
+  });
+  el('undo').onclick=()=>{if(points.length>3){points.splice(-2,1);draw();}}; el('reset').onclick=reset; reset();
+  let lastRequest=0;
+  const cache=new Map();
+  async function route(stops){
+    // Leaflet takes latitude first. OSRM expects longitude first.
+    const coords=stops.map(([lat,lon])=>lon.toFixed(6)+','+lat.toFixed(6)).join(';');
+    if(cache.has(coords))return cache.get(coords);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,1100-(Date.now()-lastRequest))));
+    lastRequest=Date.now();
+    const r=await fetch('/api/route?points='+encodeURIComponent(coords));
+    const d=await r.json();
+    if(!r.ok)throw Error(d.error||'OSRM no encontró un camino.');
+    cache.set(coords,d.route);return d.route;
+  }
+  const summary=r=>(r.distance/1000).toLocaleString('es-AR',{maximumFractionDigits:1})+' km · '+Math.round(r.duration/60)+' min de manejo';
+  el('calculate').onclick=async()=>{
+    if(busy)return;busy=true;el('calculate').disabled=true;
+    const current=revision, stops=structuredClone(points);
+    el('result').textContent='Consultando OSRM…';
+    try {
+      let base, full, saved=false;
+      // The curated graph excludes numbered routes. OSRM is only used for edited trips.
+      if(JSON.stringify(stops)===JSON.stringify(scenarios[scenario].points)){
+        const sample=await (await fetch('/armstrong.json')).json();
+        const capture=sample.scenarios[scenario];
+        if(JSON.stringify(capture.points)!==JSON.stringify(stops))throw Error('Datos de ejemplo desactualizados');
+        base=capture.base;full=capture.extra;saved=true;
+      }else{
+        const sample=await (await fetch('/armstrong.json')).json();
+        const roadStops=stops.map(p=>{
+          const index=properties.findIndex(f=>f.point[0]===p[0]&&f.point[1]===p[1]);
+          return index<0?p:sample.access[index];
+        });
+        base=await route([roadStops[0],roadStops[1],roadStops.at(-1)]); full=await route(roadStops);
+      }
+      if(current!==revision)return;
+      lines.clearLayers();L.geoJSON(base.geometry,{style:{color:'var(--chart-5)',weight:8,dashArray:'8 8'}}).addTo(lines);
+      const layer=L.geoJSON(full.geometry,{style:{color:'var(--chart-1)',weight:4}}).addTo(lines);
+      map.fitBounds(layer.getBounds(),{padding:[28,28]});
+      el('result').textContent=(saved?'Caminos rurales y calles de Armstrong · ':'')+'Ida y vuelta sin entregas · '+summary(base)+' | Con entregas · '+summary(full)+' | Diferencia · '+summary({distance:full.distance-base.distance,duration:full.duration-base.duration})+' · Tiempo estimado. El tramo interno de cada campo queda fuera del cálculo.';
+    }catch(e){if(current===revision)el('result').textContent=e.message.startsWith('OSRM')?e.message:'No se pudo conectar con OSRM. Intentá nuevamente.';}
+    finally{busy=false;el('calculate').disabled=false;}
+  };
+  el('calculate').click();
+}
+if(window.L)setupMap();else{el('result').textContent='No se pudo cargar el mapa. Revisá tu conexión.';el('calculate').disabled=true;}
+const history=[];
+async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='chat'?d:d.text;}
+function renderChat(){
+  const container=el('messages');container.replaceChildren();
+  const names={'qwen/qwen3.8-27b':'Qwen 3.8 27B','openai/gpt-oss-120b':'GPT-OSS 120B','openai/gpt-oss-20b':'GPT-OSS 20B'};
+  for(const message of history){
+    const row=document.createElement('div');row.className=message.role==='user'?'chat-message chat-user':'chat-message';
+    // Model output is untrusted text, never HTML. Metadata stays separate from
+    // the conversation content so it cannot influence the next model response.
+    const text=document.createElement('div');text.textContent=(message.role==='user'?'Vos · ':'Asistente · ')+message.content;row.append(text);
+    if(message.role==='assistant'&&message.model){
+      const label=document.createElement('small');label.className='chat-model';
+      label.textContent=names[message.model]??message.model;row.append(label);
+    }
+    container.append(row);
+  }
+  container.scrollTop=container.scrollHeight;
+}
+el('send').onclick=async()=>{
+  // El botón y Enter comparten este bloqueo: no enviar durante la restauración
+  // del historial ni duplicar una solicitud mientras el servidor responde.
+  if(el('send').disabled)return;
+  const content=el('draft').value.trim();if(!content)return;
+  el('send').disabled=true;el('feedback').textContent='Consultando…';
+  try{
+    const user={role:'user',content};
+    const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
+    history.push(user,{role:'assistant',content:answer.text,model:answer.model});
+    // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
+    if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
+    renderChat();
+    el('messages').scrollTop=el('messages').scrollHeight;el('feedback').textContent='';
+  }catch(e){el('feedback').textContent=e.message;}finally{el('send').disabled=false;}
+};
+el('draft').onkeydown=event=>{
+  // IME usa Enter para confirmar caracteres; Shift+Enter conserva el salto de línea.
+  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
+    event.preventDefault();
+    el('send').onclick();
+  }
+};
+// Diez minutos permiten relatos largos sin retener el micrófono indefinidamente.
+// A 64 kb/s son ~4,8 MB: margen bajo los 8 MB aceptados por /api/voz.
+// El navegador puede variar el bitrate; validar el Blob antes de enviarlo.
+const recordingLimitMs=10*60*1000, recordingLimitBytes=8000000;
+let rec;
+el('mic').onclick=async()=>{
+  if(rec?.state==='recording'){rec.stop();return;}
+  el('mic').disabled=true;let stream;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(stream,{audioBitsPerSecond:64000});
+    const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
+    const timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},recordingLimitMs);
+    rec.onstop=async()=>{
+      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());el('mic').disabled=true;el('mic').textContent='Grabar audio';el('feedback').textContent='Transcribiendo…';
+      try{const form=new FormData();const ext=rec.mimeType.includes('mp4')?'mp4':rec.mimeType.includes('ogg')?'ogg':'webm';
+        const audio=new Blob(chunks,{type:rec.mimeType});
+        if(audio.size>recordingLimitBytes)throw Error('El audio supera los 8 MB. Grabá uno más corto.');
+        form.append('file',audio,'voz.'+ext);
+        const transcript=(await ask('voz',{method:'POST',body:form})).trim();
+        // Leer después de esperar a Groq conserva las ediciones hechas durante la transcripción.
+        const draft=el('draft');
+        if(transcript){
+          const separator=draft.value && !/\s$/.test(draft.value) ? ' ' : '';
+          draft.value=draft.value+separator+transcript;draft.oninput();
+        }
+        el('feedback').textContent='Revisá el texto y presioná Enviar.';}
+      catch(e){el('feedback').textContent=e.message;}finally{el('mic').disabled=false;}
+    };
+    rec.start();el('mic').textContent='Terminar grabación';el('mic').disabled=false;el('feedback').textContent='Grabando… Podés hablar hasta 10 minutos. Tocá Terminar grabación cuando quieras.';
+  }catch{stream?.getTracks().forEach(t=>t.stop());el('mic').disabled=false;el('feedback').textContent='Habilitá el micrófono desde HTTPS o localhost.';}
+};
+
+// Random per-browser capability. The server never lists private notices by a user-supplied name.
+const notebook=localStorage.getItem('camino.notebook') || crypto.randomUUID();
+localStorage.setItem('camino.notebook',notebook);
+// Conservar la conversación previa de esta pestaña y permitir retomarla
+// al volver a abrir el navegador, con la misma credencial privada de siempre.
+const conversation=sessionStorage.getItem('camino.chat') || localStorage.getItem('camino.chat') || crypto.randomUUID();
+localStorage.setItem('camino.chat',conversation);
+sessionStorage.setItem('camino.chat',conversation);
+const chatHeaders={'X-Notebook':notebook,'X-Conversation':conversation};
+el('chat-code').textContent=conversation;
+async function restoreChat(){
+  el('send').disabled=true;
+  try{
+    const response=await fetch('/api/history',{headers:chatHeaders,cache:'no-store'});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    history.push(...data.messages);
+    renderChat();
+  }catch{el('feedback').textContent='No se pudo recuperar el historial. Recargá para reintentar.';}
+  finally{el('send').disabled=false;}
+}
+restoreChat();
+let pending=null;
+const draftKey='camino.draft.'+conversation;
+el('draft').value=localStorage.getItem(draftKey)||'';
+el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
+
+async function loadBoard(notice){
+  const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:notice?JSON.stringify(notice):undefined});
+  const data=await response.json();if(!response.ok)throw Error(data.error);
+  if(data.vehicles)savedFleet=data.vehicles;
+  const list=el('list');list.replaceChildren();
+  for(const own of data.mine){
+    const row=document.createElement('p');
+    const matches=data.matches.filter(match=>match.mine===own.id);
+    row.textContent=own.kind+' · '+own.origin+' → '+own.destination+' · '+own.detail+' · '+own.displayState;
+    if(own.endpoints){
+      const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
+      row.append(' · '+labels[0]+': '+own.endpoints[0]+' · '+labels[1]+': '+own.endpoints[1]);
+      if(own.roundTrip)row.append(' · Vuelve a la salida');
+    }
+    if(own.neighborHome)row.append(' · Tu ubicación de referencia: '+(own.neighborHome.reference||own.neighborHome.point.join(', ')));
+    if(window.L&&own.points?.every(Boolean)){
+      const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
+      title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
+      canvas.style.height='240px';details.append(title,canvas);row.append(details);
+      let map;
+      details.ontoggle=()=>{
+        if(!details.open)return;
+        if(map){map.invalidateSize();return;}
+        map=L.map(canvas);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+        const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
+        own.points.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(labels[i]));
+        let bounds=L.latLngBounds(own.points);
+        if(own.geometry){
+          const route=window.logisticsOperations.baseCorridor(map,own.geometry,own.corridorRadiusKm);
+          details.append('Franja verde: '+own.corridorRadiusKm+' km alrededor del recorrido previsto.');
+          bounds=route.getBounds();
+        }else if(own.kind==='oferta'){details.append('El proveedor aún no verificó el camino entre estos puntos.');}
+        map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
+      };
+    }
+    window.logisticsOperations?.manageControl(row,own,()=>loadBoard());
+    if(own.kind==='oferta'&&own.points?.every(Boolean))window.logisticsOperations?.planControl(row,own.id);
+    const group=document.createElement('div'),candidates=[];
+    for(const match of matches){
+      const info=document.createElement('div');
+      const localTime=t=>new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+      info.textContent='Coincidencia posible · '+match.kind+' · '+match.kg+' kg · '+(match.alias?match.alias+' · ':'')+localTime(match.starts)+' a '+localTime(match.ends);
+      if(match.jurisdictionMatches)info.append(' · Coincide la jurisdicción en '+match.jurisdictionMatches+' de los dos extremos');
+      if(match.corridorKm!=null)info.append(' · Retiro y entrega próximos a la ruta base');
+      const candidate=window.logisticsOperations?.offer(info,own,match);
+      if(candidate)candidates.push(candidate);
+      group.append(info);
+    }
+    window.logisticsOperations?.compareOffers(row,group,candidates);
+    if(matches.length)row.append(group);
+    if(!matches.length&&own.displayState==='buscando pedidos')row.append(' · Sin coincidencias por ahora.');
+    list.append(row);
+  }
+  if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
+  if(!data.mine.length)list.textContent='Todavía no publicaste avisos desde este navegador.';
+}
+let savedFleet=[];
+async function fleetContext(messages){
+  const response=await fetch('/api/vehicles',{headers:{'X-Notebook':notebook},cache:'no-store'});
+  if(!response.ok)throw Error('No se pudieron consultar tus vehículos.');
+  const {vehicles}=await response.json();
+  savedFleet=vehicles||[];
+  if(!savedFleet.length)return messages;
+  return [{role:'user',content:'Mis fichas guardadas para referencia: '+JSON.stringify(vehicles)},...messages];
+}
+el('discard-preview').onclick=()=>{
+  pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='Vista previa cancelada. Podés corregir los datos en el chat.';
+};
+el('preview').onclick=async()=>{
+  pending=null;el('locations').hidden=true;el('publish').hidden=true;
+  const messages=el('draft').value.trim()?[...history,{role:'user',content:el('draft').value.trim()}]:history;
+  if(!messages.length){el('summary').textContent='Contá qué necesitás llevar o qué viaje ofrecés.';return;}
+  el('preview').disabled=true;
+  try{
+    const raw=await ask('preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
+    const data=JSON.parse(raw.replace(/^\s*```(?:json)?|```\s*$/g,''));
+    if(data.missing){el('summary').textContent=data.missing;return;}
+    pending={...data,id:crypto.randomUUID()};el('discard-preview').hidden=false;
+    // El modelo puede omitir datos aun cuando devuelve JSON bien formado.
+    // Pedir una aclaración antes de presentar una ficha imposible de guardar.
+    if(data.kind==='oferta'&&(!savedFleet.some(v=>v.id===data.vehicleId)||!Array.isArray(data.loads)||!Number.isFinite(data.minimumFee)))throw Error('Indicá el vehículo registrado, la carga por sector y el mínimo que querés recibir.');
+    if(data.kind==='pedido'&&(!Number.isSafeInteger(data.quantity)||![data.lengthM,data.widthM,data.heightM].every(n=>Number.isFinite(n)&&n>0)))throw Error('Indicá la cantidad y el largo, ancho y alto por unidad.');
+
+    if(data.kind==='pedido'&&(!data.cargo||data.cargo.safety!=='ordinaria'||!data.cargo.category||!Array.isArray(data.cargo.needs)))throw Error('Confirmá en el chat la categoría, si la carga es legal y no peligrosa y cómo debe transportarse.');
+    if(data.kind==='vehiculo'){
+      const v=data.vehicle;
+      el('summary').textContent=[v.name,v.brand,v.model,v.type,v.year,v.fuel,v.litersPer100Km+' L/100 km',v.maxKg+' kg',v.volumeM3+' m³',
+        [v.lengthM,v.widthM,v.heightM].join(' × ')+' m',...v.compartments.map(c=>c.name+' ('+c.maxKg+' kg, '+c.volumeM3+' m³'+(c.lengthM!=null?', interior '+[c.lengthM,c.widthM,c.heightM].join(' × ')+' m':'')+')'),...v.restrictions,...(v.equipment??[]),...(v.excludedCargo??[]).map(c=>'Excluye '+c)].filter(Boolean).join(' · ');
+      el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
+    }
+    el('publish').textContent='Publicar aviso';
+    el('summary').textContent='Borrador de '+data.kind+' · '+data.origin+' → '+data.destination+' · '+data.detail+' · '+data.kg+' kg · '+data.start.replace('T',' ')+' a '+data.end.replace('T',' ')+' (Argentina)';
+    if(data.kind==='oferta'){
+      const selected=savedFleet.find(v=>v.id===data.vehicleId)?.vehicle;
+      el('summary').textContent+=' · '+(selected?[selected.brand,selected.model].join(' '):'Vehículo sin identificar')+' · Mínimo $'+data.minimumFee;
+      for(const c of data.loads||[])el('summary').textContent+=' · '+c.name+': '+c.kg+' kg y '+c.volumeM3+' m³ ocupados ('+(c.available?'habilitado':'cerrado')+')';
+    }else{
+      el('summary').textContent+=' · '+data.quantity+' unidad(es) de '+[data.lengthM,data.widthM,data.heightM].join(' × ')+' m';
+    }
+    if(data.kind==='pedido' && data.estimate!=null){
+      const labels={kg:'Peso total (kg)',lengthM:'Largo (m)',widthM:'Ancho (m)',heightM:'Alto (m)'};
+      const bounds=Object.entries(data.estimate);
+      if(!bounds.length || bounds.some(([key,value])=>!Object.hasOwn(labels,key)||!Number.isFinite(value)||value<=data[key]))
+        throw Error('Indicá un máximo con margen para cada dato estimado.');
+      el('summary').textContent+=' · Estimaciones con margen para reservar espacio: '+bounds.map(([key,value])=>labels[key]+' de '+data[key]+' a '+value).join(', ');
+    }
+    if(data.kind==='pedido')el('summary').textContent+=' · Categoría: '+data.cargo.category+' · '+(data.cargo.needs.join(', ')||'Sin acondicionamiento especial')+(data.partiallyDeclared?' · Contenido parcialmente declarado':'');
+    const contextLabels={originJurisdiction:'Jurisdicción de origen',destinationJurisdiction:'Jurisdicción de destino',flexibility:'Flexibilidad',requestType:'Tipo de pedido',product:'Producto',availability:'Disponibilidad'};
+    for(const [key,value] of Object.entries(data.context??{}))if(contextLabels[key])el('summary').textContent+=' · '+contextLabels[key]+': '+value;
+    prepareEndpoints(data);
+    el('publish').hidden=false;
+  }catch(e){pending=null;el('publish').hidden=true;el('summary').textContent='No se pudo preparar el aviso. '+e.message;}
+  finally{el('preview').disabled=false;}
+};
+el('publish').onclick=async()=>{
+  if(pending?.kind==='vehiculo'){
+    el('publish').disabled=true;
+    try{
+      const response=await fetch('/api/vehicles',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:pending.editId||pending.id,vehicle:pending.vehicle})});
+      if(!response.ok)throw Error((await response.json()).error);
+      savedFleet=(await response.json()).vehicles;pending=null;el('discard-preview').hidden=true;el('summary').textContent='Vehículo guardado en tu perfil.';el('publish').hidden=true;
+    }catch(e){el('summary').textContent=e.message;}finally{el('publish').disabled=false;}
+    return;
+  }
+  if(!pending || !el('confirm-points').checked)return;
+  const endpoints=['origin','destination'].map(key=>el('point-'+key).value.trim());
+  if(endpoints.some(value=>!value)){el('summary').textContent='Completá los dos lugares y confirmalos.';return;}
+  const alias=el('profile-name').value.trim();
+  if(!alias){el('location-status').textContent='Escribí el nombre o alias que querés usar.';return;}
+  if(pending.kind==='pedido' && pending.coordinates.home){
+    pending.homeReference=el('point-home').value.trim();
+  }
+  pending.alias=alias;
+  pending.logisticsConfirmed=true;
+  if(pending.kind==='pedido' && pending.estimate)pending.estimateConfirmed=true;
+  if(pending.kind==='oferta')pending.returnToStart=el('return-to-start').checked;
+  pending.endpoints=endpoints;
+  el('publish').disabled=true;
+  try{await loadBoard(pending);localStorage.setItem('camino.alias',alias);pending=null;el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;el('summary').textContent='Aviso guardado. Podés volver para consultar nuevas coincidencias.';}
+  catch(e){el('summary').textContent=e.message;}finally{el('publish').disabled=false;}
+};
+el('refresh').onclick=()=>loadBoard().catch(e=>{el('list').textContent=e.message;});
+el('refresh').onclick();
+
+// Only the preview owner sees precise meeting places. Towns still drive corridor matching.
+let noticeMap;
+const locationPins={};
+function setNoticePoint(key,lat,lng){
+  if(!pending?.coordinates)return;
+  pending.coordinates[key]=[lat,lng];
+  const extra=key.startsWith('pickup-')?pending.pickups?.[Number(key.slice(7))]:null;
+  if(extra)extra.point=[lat,lng];
+  const label=extra?extra.name:el(key+'-label').textContent;
+  if(noticeMap){
+    if(locationPins[key])locationPins[key].setLatLng([lat,lng]);
+    else {
+      const caption=document.createElement('span');
+      caption.textContent=label;
+      locationPins[key]=L.marker([lat,lng],{alt:label}).addTo(noticeMap).bindPopup(caption);
+    }
+  }
+  const input=el('point-'+key);
+  if(extra){
+    input.textContent=lat.toFixed(6)+', '+lng.toFixed(6);el('confirm-points').checked=false;el('publish').disabled=true;return;
+  }
+  if(!input.value.trim()||/^-?[\d.]+, -?[\d.]+$/.test(input.value))input.value=lat.toFixed(6)+', '+lng.toFixed(6);
+  input.oninput();
+  el('location-status').textContent=label+' marcado.';
+}
+function prepareEndpoints(data){
+  const panel=el('locations');
+  panel.hidden=false;
+  pending.coordinates={};
+  const trip=data.kind==='oferta';
+  const labels=trip?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
+  el('point-legend').textContent=trip?'Tu recorrido previsto':'Recorrido del objeto';
+  el('return-leg').hidden=!trip;el('return-to-start').checked=false;
+  for(const [index,key] of ['origin','destination'].entries()){
+    el(key+'-label').textContent=labels[index];
+    el(key+'-option').textContent=labels[index];
+    el('gps-'+key).textContent='Usar mi ubicación para '+labels[index].toLowerCase();
+  }
+  const extras=el('additional-pickups');extras.textContent='';
+  const selector=el('pin-target');
+  // Las opciones adicionales pertenecen a esta vista previa; no reutilizar
+  // marcadores ni respuestas GPS de un pedido anterior.
+  while(selector.options?.length>2)selector.remove(2);
+  el('neighbor-location').hidden=trip;
+  if(!trip){
+    const option=document.createElement('option');option.value='home';option.textContent='Ubicación del vecino';selector.append(option);
+  }
+  if(!trip)for(const [index,pickup] of (data.pickups||[]).entries()){
+    const line=document.createElement('p');
+    line.textContent='Retiro '+(index+1)+' · '+pickup.name+' · '+pickup.serviceMinutes+' min'+(pickup.merchant&&!pickup.hoursConfirmed?' · Horario del comercio sin confirmar':'');
+    extras.append(line);
+    if(!index)continue;
+    const key='pickup-'+index,option=document.createElement('option'),point=document.createElement('output'),gps=document.createElement('button');
+    option.value=key;option.textContent='Retiro · '+pickup.name;selector.append(option);
+    point.id='point-'+key;gps.textContent='Usar mi ubicación para '+pickup.name;
+    const draft=pending;
+    gps.onclick=()=>{
+      if(!navigator.geolocation){el('location-status').textContent='Marcá el retiro en el mapa.';return;}
+      const before=pending.coordinates[key];
+      navigator.geolocation.getCurrentPosition(pos=>{if(pending===draft&&before===pending.coordinates[key])setNoticePoint(key,pos.coords.latitude,pos.coords.longitude);},
+        ()=>{el('location-status').textContent='No se pudo leer el GPS. Marcá el retiro en el mapa.';});
+    };
+    line.append(gps,point);
+    // El texto generado puede mencionar coordenadas, pero solo aceptamos las
+    // fijadas por la persona en esta vista previa.
+    delete pickup.point;
+  }
+  el('pin-target').value='origin';
+  if(window.L){
+    if(!noticeMap){
+      // Mapa privado de publicación. Editar aquí jamás mueve los puntos
+      // del recorrido educativo de Armstrong que aparece más abajo.
+      noticeMap=L.map('notice-map').setView(town,12);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(noticeMap);
+      noticeMap.on('click',({latlng})=>{
+        if(!pending?.coordinates)return;
+        const key=el('pin-target').value;
+        setNoticePoint(key,latlng.lat,latlng.lng);
+        if(key==='origin'&&!pending.coordinates.destination)el('pin-target').value='destination';
+      });
+    }
+    for(const key of Object.keys(locationPins)){locationPins[key].remove();delete locationPins[key];}
+    noticeMap.invalidateSize();
+  }
+  el('profile-name').value=localStorage.getItem('camino.alias')||'';
+  el('confirmation-label').textContent=data.kind==='pedido'
+    ?'Confirmo los lugares, que ya pedí el producto y que la carga es legal y segura para este vehículo. El viajante solo la transporta.'+(data.estimate?' También confirmo los máximos con margen de la vista previa.':'')
+    :'Confirmo los lugares y que ya tenía previsto este viaje por un motivo propio.';
+  el('locations-role').textContent=data.kind==='pedido'?'Indicá dónde retirar el pedido y dónde entregarlo.':'Indicá desde dónde salís y cuál es tu destino personal.';
+  el('confirm-points').checked=false;
+  el('publish').disabled=true;
+  for(const key of (trip?['origin','destination']:['origin','destination','home'])){
+    const input=el('point-'+key), gps=el('gps-'+key);
+    input.value='';
+    input.placeholder=key==='home'?'Dirección o referencia rural':key==='origin'?data.origin:data.destination;
+    // Ignore late fixes after a new preview or manual correction.
+    const preview=pending;
+    input.oninput=()=>{el('confirm-points').checked=false;el('publish').disabled=true;};
+    gps.onclick=()=>{
+      if(!navigator.geolocation){el('location-status').textContent='Escribí el lugar. Este navegador no ofrece ubicación.';return;}
+      const previous=input.value;
+      el('location-status').textContent='Buscando ubicación…';
+      navigator.geolocation.getCurrentPosition(position=>{
+        if(preview!==pending || previous!==input.value)return;
+        setNoticePoint(key,position.coords.latitude,position.coords.longitude);
+        noticeMap?.setView(pending.coordinates[key],15);
+        el('location-status').textContent='Precisión aproximada: '+Math.round(position.coords.accuracy)+' m. Revisá si estás en el lugar correcto.';
+      },()=>{if(preview===pending)el('location-status').textContent='No se obtuvo ubicación. Escribí el comercio, dirección o acceso rural.';},{enableHighAccuracy:true,timeout:12000});
+    };
+  }
+  el('location-status').textContent='';
+  el('confirm-points').onchange=()=>{
+    const ready=['origin','destination'].every(key=>el('point-'+key).value.trim()&&pending?.coordinates[key])&&(pending.pickups||[]).slice(1).every(p=>Array.isArray(p.point));
+    if(data.kind==='pedido'&&el('point-home').value.trim()&&!pending.coordinates.home){
+      el('confirm-points').checked=false;el('publish').disabled=true;el('location-status').textContent='Marcá la ubicación del vecino o dejá la referencia vacía.';return;
+    }
+    if(!ready){el('confirm-points').checked=false;el('location-status').textContent='Primero completá origen y destino.';}
+    el('publish').disabled=!el('confirm-points').checked;
+  };
+}

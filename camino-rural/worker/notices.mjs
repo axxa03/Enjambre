@@ -1,0 +1,207 @@
+import {checkDeclaration,cargoClasses,cargoConditions} from './cargo.mjs';
+import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads} from './bookings.mjs';
+import {orderStops} from './calendar.mjs';
+import {orderedCorridor} from './geography.mjs';
+import {roadRoute} from './routes.mjs';
+import {remainingCapacity,positiveMeasure} from './vehicles.mjs';
+// Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
+function town(value){
+  return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').replace(/^amstromg$/,'armstrong');
+}
+const invalid=(message,status=400)=>Response.json({error:message},{status});
+export async function notices(request,env){
+  const owner=request.headers.get('X-Notebook');
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner||''))return invalid('Falta el identificador privado de este navegador.');
+  if(!env.DB)return invalid('La base de avisos todavía no está disponible.',503);
+  // Keep exact locations private and compatible with notices created before GPS support.
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_places(id TEXT PRIMARY KEY, owner TEXT, places TEXT)').bind().run();
+  // El alias solo identifica al participante en la demo. La credencial privada
+  // sigue autorizando el acceso, incluso cuando dos personas usan el mismo nombre.
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS browser_profiles(owner TEXT PRIMARY KEY, alias TEXT NOT NULL)').bind().run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS logistics_declarations(notice_id TEXT PRIMARY KEY, declared_at INTEGER NOT NULL)').bind().run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_capacity(notice_id TEXT PRIMARY KEY, volume_m3 REAL NOT NULL, details TEXT NOT NULL)').bind().run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS vehicles(owner TEXT NOT NULL,id TEXT NOT NULL,profile TEXT NOT NULL,PRIMARY KEY(owner,id))').bind().run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_phases(id TEXT PRIMARY KEY,phase TEXT NOT NULL)').bind().run();
+  if(request.method==='POST'){
+    let n;
+    try { n=await request.json(); } catch { return invalid('El aviso no contiene JSON válido.'); }
+    if(!n || typeof n!=='object')return invalid('Aviso inválido.');
+    const alias=typeof n.alias==='string'?n.alias.trim():'';
+    if(!alias || alias.length>60 || /[\u0000-\u001f]/.test(alias))return invalid('Indicá tu nombre o alias (hasta 60 caracteres).');
+    if(n.logisticsConfirmed!==true)return invalid('Confirmá las condiciones del traslado antes de publicar.');
+    if(!['oferta','pedido'].includes(n.kind)||![n.origin,n.destination,n.detail].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||!Number.isFinite(n.kg)||n.kg<=0||n.kg>100000)return invalid('Revisá tipo, localidades, descripción y kilos.');
+    if(n.endpoints!==undefined&&(!Array.isArray(n.endpoints)||n.endpoints.length!==2||n.endpoints.some(v=>typeof v!=='string'||!v.trim()||v.length>200)))return invalid('Revisá origen y destino.');
+    // Explicit Argentine offset makes the same draft mean the same time on any device.
+    const parse=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)?Date.parse(v+':00-03:00'):NaN;
+    const starts=parse(n.start),ends=parse(n.end);
+    // Date.parse normaliza el 31 de febrero. Una fecha imposible requiere
+    // aclaración y jamás debe mudar el pedido al mes siguiente.
+    const validCalendar=(date,stamp)=>Number.isFinite(stamp)&&new Date(stamp-3*3600000).toISOString().slice(0,16)===date;
+    if(!validCalendar(n.start,starts)||!validCalendar(n.end,ends))return invalid('Revisá la fecha y hora de inicio y fin.');
+    if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<Date.now())return invalid('Revisá el intervalo de fechas y horas de Argentina.');
+    if(!/^[a-f0-9-]{36}$/.test(n.id||''))return invalid('Identificador inválido.');
+    // Retries of the same confirmed preview cannot create duplicate notices.
+    // D1 y el adaptador SQLite confirman juntos aviso, titular, condiciones y lugares.
+    // Un reintento conserva la declaración original y nunca reclama un aviso ajeno.
+    const existing=await env.DB.prepare('SELECT owner FROM notices WHERE id=?').bind(n.id).all();
+    if(existing.results.length && existing.results[0].owner!==owner)return invalid('Identificador en uso.',409);
+    const coordinates=n.coordinates;
+    const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
+    if(!existing.results.length&&(!validPoint(coordinates?.origin)||!validPoint(coordinates?.destination)))return invalid('Marcá el origen y el destino en el mapa.');
+    const context={};
+    if(n.context!=null){
+      if(typeof n.context!=='object'||Array.isArray(n.context))return invalid('Revisá los datos de jurisdicción y disponibilidad.');
+      const allowed=['originJurisdiction','destinationJurisdiction','flexibility',...(n.kind==='pedido'?['requestType','product','availability']:[])];
+      for(const [key,value] of Object.entries(n.context)){
+        if(!allowed.includes(key)||typeof value!=='string'||!value.trim()||value.length>200)return invalid('Revisá los datos del viaje o del producto.');
+        context[key]=value.trim();
+      }
+    }
+    let neighborHome=null;
+    if(n.homeReference!=null || coordinates?.home!=null){
+      if(n.kind!=='pedido'||!validPoint(coordinates?.home)||typeof n.homeReference!=='string'||n.homeReference.length>200)return invalid('Revisá la ubicación privada del vecino.');
+      neighborHome={point:coordinates.home,reference:n.homeReference.trim()};
+    }
+    await ensureBookings(env.DB);
+    let capacity;
+    let reservedKg=n.kg;
+    if(!existing.results.length){
+      if(n.kind==='oferta'){
+        if(typeof n.vehicleId!=='string'||!Number.isFinite(n.minimumFee)||n.minimumFee<0)return invalid('Seleccioná tu vehículo e indicá la remuneración mínima.');
+        const fleet=await env.DB.prepare('SELECT profile FROM vehicles WHERE owner=? AND id=?').bind(owner,n.vehicleId).all();
+        if(!fleet.results.length)return invalid('Registrá y seleccioná un vehículo de tu perfil.');
+        const vehicle=JSON.parse(fleet.results[0].profile);
+        let free;
+        try{free=remainingCapacity(vehicle,n.loads);}catch(error){return invalid(error.message);}
+        if(n.kg>free.kg||free.volumeM3<=0)return invalid('El espacio ofrecido supera la capacidad libre.');
+        const stops=[coordinates.origin,coordinates.destination];
+        if(n.returnToStart===true)stops.push(coordinates.origin);
+        const points=stops.map(([lat,lon])=>lon+','+lat).join(';');
+        const routeResponse=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
+        const route=routeResponse.ok?(await routeResponse.json()).route:null;
+        capacity={volume:free.volumeM3,details:{baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,vehicle,vehicleId:n.vehicleId,loads:n.loads,minimumFee:n.minimumFee,returnToStart:n.returnToStart===true}};
+      }else{
+        if(!Number.isSafeInteger(n.quantity)||n.quantity<1||![n.lengthM,n.widthM,n.heightM].every(positiveMeasure))return invalid('Indicá cantidad y tres dimensiones positivas por unidad.');
+        // El vecino confirma una cota superior para cada medida estimada.
+        // Conservamos la estimación original para distinguirla del espacio reservado.
+        const measures={kg:n.kg,lengthM:n.lengthM,widthM:n.widthM,heightM:n.heightM};
+        let estimate=null;
+        if(n.estimate!==undefined && n.estimate!==null){
+          const bounds=n.estimate;
+          if(!bounds || typeof bounds!=='object' || Array.isArray(bounds) || !Object.keys(bounds).length ||
+             Object.entries(bounds).some(([key,value])=>!Object.hasOwn(measures,key) || !positiveMeasure(value) || value<=measures[key]) ||
+             n.estimateConfirmed!==true)return invalid('Confirmá un máximo mayor que cada medida estimada antes de publicar.');
+          estimate={reported:{...measures},bounds:{...bounds}};
+          Object.assign(measures,bounds);
+        }
+        reservedKg=measures.kg;
+        if(reservedKg>100000)return invalid('Revisá el peso máximo del pedido.');
+        const volume=n.quantity*measures.lengthM*measures.widthM*measures.heightM;
+        if(!Number.isFinite(volume)||volume<=0)return invalid('Revisá el volumen total.');
+        let pickups;
+        try{pickups=orderStops(n);}catch(error){return invalid(error.message);}
+        if(n.partiallyDeclared!==undefined&&typeof n.partiallyDeclared!=='boolean')return invalid('Revisá si el contenido está parcialmente declarado.');
+        let cargo;
+        try{cargo=checkDeclaration(n.cargo,await currentPolicy(env.DB));}catch(e){return invalid(e.message);}
+        capacity={volume,details:{cargo,pickups,estimate,neighborHome,partiallyDeclared:n.partiallyDeclared===true,quantity:n.quantity,lengthM:measures.lengthM,widthM:measures.widthM,heightM:measures.heightM,urgency:'Normal'}};
+      }
+    }
+    if(capacity)capacity.details.context=context;
+    const writes=[
+      env.DB.prepare('INSERT INTO notices VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(n.id,owner,n.kind,town(n.origin),town(n.destination),starts,ends,reservedKg,n.detail),
+      env.DB.prepare('INSERT OR IGNORE INTO logistics_declarations SELECT id,? FROM notices WHERE id=? AND owner=?').bind(Date.now(),n.id,owner),
+      env.DB.prepare('INSERT INTO browser_profiles(owner,alias) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET alias=excluded.alias').bind(owner,alias)
+    ];
+    if(capacity)writes.push(env.DB.prepare('INSERT OR IGNORE INTO notice_capacity SELECT id,?,? FROM notices WHERE id=? AND owner=?').bind(capacity.volume,JSON.stringify(n.kind==='oferta'?{...capacity.details,tripStart:coordinates.origin,personalDestination:coordinates.destination}:{...capacity.details,pickup:coordinates.origin,delivery:coordinates.destination}),n.id,owner));
+    if(n.endpoints)writes.push(env.DB.prepare('INSERT OR IGNORE INTO notice_places SELECT id,owner,? FROM notices WHERE id=? AND owner=?').bind(JSON.stringify(n.endpoints),n.id,owner));
+    await env.DB.batch(writes);
+  }else if(request.method!=='GET')return invalid('Método no admitido.',405);
+  const mine=await env.DB.prepare("SELECT n.id,n.kind,n.origin,n.destination,n.detail,n.starts,n.ends,COALESCE((SELECT phase FROM notice_phases WHERE id=n.id),'publicado') AS phase,p.places,c.details AS ownDetails,json_extract(c.details,'$.returnToStart') AS roundTrip FROM notices n LEFT JOIN notice_capacity c ON c.notice_id=n.id LEFT JOIN notice_places p ON p.id=n.id AND p.owner=n.owner WHERE n.owner=? ORDER BY n.rowid DESC LIMIT 50").bind(owner).all();
+  // Opposite roles, direction, overlapping time windows, and enough weight capacity.
+  // This is a shortlist; package dimensions and exact stop timing still need validation.
+  await ensureBookings(env.DB);
+  await expireBookings(env.DB,Date.now());
+  // Group the committed loads once per matching trip. The same compartment
+  // check is run again at selection and confirmation against live reservations.
+  const reservations=await env.DB.prepare(`SELECT b.trip,b.shipment,b.state,b.sector,n.kg,c.volume_m3 AS volume
+    FROM bookings b JOIN notices t ON t.id=b.trip JOIN notices n ON n.id=b.shipment JOIN notice_capacity c ON c.notice_id=n.id
+    WHERE t.owner=? OR n.owner=? OR EXISTS(SELECT 1 FROM notices a WHERE a.owner=? AND a.kind='pedido'
+      AND a.starts<=t.ends AND a.ends>=t.starts)`).bind(owner,owner,owner).all();
+  const byTrip=new Map(),byShipment=new Map();
+  for(const b of reservations.results){
+    if(['rechazado','cancelado','vencido','liberado'].includes(b.state))continue;
+    byShipment.set(b.shipment,b.state);
+    if(!byTrip.has(b.trip))byTrip.set(b.trip,[]);
+    byTrip.get(b.trip).push(b);
+  }
+  const matches=await env.DB.prepare(`SELECT a.id AS mine,b.id,b.kind,b.origin,b.destination,b.kg,b.starts,b.ends,profile.alias, a.kind AS ownKind,a.kg AS ownKg,ca.volume_m3 AS ownVolume,cb.volume_m3 AS otherVolume,ca.details AS ownData,cb.details AS otherData,
+      (a.origin=b.origin AND a.destination=b.destination) AS sameDirection,(a.origin=b.destination AND a.destination=b.origin) AS reverseDirection
+    FROM notices a JOIN notices b ON a.kind<>b.kind AND a.owner<>b.owner
+    AND max(a.starts,b.starts,?)<=min(a.ends,b.ends)
+    AND ((a.kind='oferta' AND a.kg>=b.kg) OR (a.kind='pedido' AND a.kg<=b.kg))
+    LEFT JOIN browser_profiles profile ON profile.owner=b.owner
+    LEFT JOIN notice_capacity ca ON ca.notice_id=a.id LEFT JOIN notice_capacity cb ON cb.notice_id=b.id
+    WHERE (ca.volume_m3 IS NULL OR cb.volume_m3 IS NULL OR
+      (a.kind='oferta' AND ca.volume_m3>=cb.volume_m3) OR (a.kind='pedido' AND cb.volume_m3>=ca.volume_m3))
+    AND NOT EXISTS(SELECT 1 FROM notice_phases WHERE id IN (a.id,b.id) AND phase IN ('cancelado','finalizado','en curso'))
+    AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=CASE WHEN a.kind='pedido' THEN a.id ELSE b.id END
+      AND state NOT IN ('rechazado','vencido','cancelado','liberado') AND (trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END OR state NOT IN ('negociación','pendiente de confirmación')))
+    AND a.owner=? ORDER BY b.starts`).bind(Date.now(),owner).all();
+  const policy=await currentPolicy(env.DB),radius=policy.corridorKm;
+  const official=new Map(policy.jurisdictions.map(label=>[town(label),label]));
+  function jurisdiction(label){
+    if(!label)return null;
+    // El catálogo unifica la escritura. Una jurisdicción ausente del catálogo
+    // también puede coincidir, incluso entre localidades de provincias distintas.
+    return town(official.get(town(label))??label);
+  }
+  const shortlist=[];
+  for(const {ownKind,ownKg,ownVolume,otherVolume,ownData,otherData,sameDirection,reverseDirection,...match} of matches.results){
+    const trip=JSON.parse(ownKind==='oferta'?ownData:otherData);
+    const order=JSON.parse(ownKind==='pedido'?ownData:otherData);
+    const ownTrip=ownKind==='oferta';
+    if(trip?.vehicle && order?.quantity){
+      const loads=(byTrip.get(ownTrip?match.mine:match.id)??[]).filter(row=>activeLoads.includes(row.state));
+      try{selectCompartment({...trip,kg:ownTrip?ownKg:match.kg,volume:ownTrip?ownVolume:otherVolume},
+        {...order,kg:ownTrip?match.kg:ownKg,volume:ownTrip?otherVolume:ownVolume},loads,policy);}catch{continue;}
+    }
+    const clearance=orderedCorridor(trip?.baseGeometry,order?.pickup,order?.delivery,radius);
+    if(clearance!==null||sameDirection||(reverseDirection&&trip?.returnToStart)){
+      const keys=['originJurisdiction','destinationJurisdiction'];
+      function agreements(reverse){
+        return keys.filter((key,i)=>{
+          const local=jurisdiction(order?.context?.[key]);
+          return local&&local===jurisdiction(trip?.context?.[keys[reverse?1-i:i]]);
+        }).length;
+      }
+      const jurisdictionMatches=Math.max(agreements(false),trip?.returnToStart?agreements(true):0);
+      shortlist.push({...match,corridorKm:clearance,jurisdictionMatches});
+    }
+  }
+  // Prioridad de corredor comprobada, luego ventana más próxima. Descartar
+  // todos los datos privados antes de enviar la lista al navegador del vecino.
+  // Una misma coincidencia alcanza a ambos titulares. Consultar desde otro
+  // navegador o reintentar una publicación no debe duplicar el aviso interno.
+  const discoveries=shortlist.map(m=>m.kind==='pedido'?[m.mine,m.id]:[m.id,m.mine]);
+  if(discoveries.length)await env.DB.prepare(`INSERT OR IGNORE INTO match_events(trip,shipment,at)
+    SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),? FROM json_each(?)`).bind(Date.now(),JSON.stringify(discoveries)).run();
+  shortlist.sort((a,b)=>b.jurisdictionMatches-a.jurisdictionMatches||(a.corridorKm??Infinity)-(b.corridorKm??Infinity)||a.starts-b.starts);
+  const withMatch=new Set(shortlist.map(m=>m.mine));
+  // La fase editable del aviso y la situación derivada de sus solicitudes
+  // tienen vidas distintas. Sólo la primera autoriza acciones de gestión.
+  function displayState(notice){
+    if(notice.phase!=='publicado')return notice.phase;
+    if(notice.kind==='pedido')return byShipment.get(notice.id)??(withMatch.has(notice.id)?'ofertas disponibles':'buscando coincidencias');
+    const bookings=byTrip.get(notice.id)??[];
+    if(bookings.some(b=>['negociación','pendiente de confirmación'].includes(b.state)))return 'solicitudes pendientes';
+    if(bookings.some(b=>activeLoads.includes(b.state)))return 'confirmado con pedidos';
+    return 'buscando pedidos';
+  }
+  const ownFleet=await env.DB.prepare('SELECT id,profile FROM vehicles WHERE owner=? ORDER BY rowid').bind(owner).all();
+  return Response.json({vehicles:ownFleet.results.map(row=>({id:row.id,vehicle:JSON.parse(row.profile)})),mine:mine.results.map(({places,ownDetails,...notice})=>{
+    const logistics=JSON.parse(ownDetails);
+    const legacyCargo=notice.kind==='pedido'&&logistics&&!logistics.cargo?{categories:cargoClasses,conditions:cargoConditions}:null;
+    return {...notice,legacyCargo,neighborHome:logistics?.neighborHome??null,context:logistics?.context??{},displayState:displayState(notice),corridorRadiusKm:radius,endpoints:places?JSON.parse(places):null,geometry:logistics?.baseGeometry??null,
+      points:notice.kind==='oferta'?[logistics?.tripStart,logistics?.personalDestination]:[logistics?.pickup,logistics?.delivery]};
+  }),matches:shortlist.slice(0,200)},{headers:{'Cache-Control':'no-store'}});
+}

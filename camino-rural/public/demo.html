@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- El navegador integrado usa Dark Reader. Conservamos la paleta clara elegida para esta demo. -->
+<meta name="darkreader-lock"><meta name="color-scheme" content="light">
+<title>Camino Rural · Viajes y pedidos</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/theme.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "DM Sans",system-ui,sans-serif}
+header{background:var(--surface);border-bottom:1px solid var(--border)}
+nav,main{width:min(980px,calc(100% - 32px));margin:auto}
+nav{min-height:64px;display:flex;align-items:center;gap:22px}
+.brand-group{margin-right:auto;display:grid;gap:3px;padding:6px 0}.brand-group .changes{font-size:.875rem;text-decoration:underline;justify-self:start}.brand{font:700 1.3rem Georgia,serif;color:var(--brand-green-hover)}
+a{color:var(--brand-green);text-underline-offset:4px}
+nav a{text-decoration:none}nav a:hover{text-decoration:underline}
+main{padding:32px 0 64px}
+section{margin:0 0 24px;scroll-margin-top:16px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:clamp(20px,4vw,40px)}
+.chat{overflow:hidden;padding:0;box-shadow:0 8px 28px color-mix(in srgb,var(--text-primary) 5%,transparent)}
+.chat-head{padding:clamp(20px,4vw,36px);background:var(--brand-green-soft)}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:"DM Serif Text",Georgia,serif;line-height:1.1;font-weight:500}
+h1{font-size:clamp(2.1rem,5vw,3.4rem);max-width:22ch}
+h2{font-size:clamp(1.65rem,3.5vw,2.25rem)}
+h3{font-size:1.04rem}
+p{margin-top:8px}
+.chat-body{padding:clamp(20px,4vw,36px)}
+label{font-weight:650}
+textarea,select,input,button{font:inherit;border-radius:9px;padding:9px 14px}
+button,summary{cursor:pointer;font-weight:600}
+button{min-height:44px}
+textarea{display:block;width:100%;resize:vertical;min-height:90px;margin:7px 0 12px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.compose-actions{justify-content:flex-end}
+small,.muted{color:var(--text-secondary)}
+#messages{max-height:48vh;overflow:auto;overflow-wrap:anywhere}
+.chat-message{white-space:pre-wrap;background:var(--bg-secondary);padding:12px 16px;border-radius:14px;margin:0 auto 12px 0;width:fit-content;max-width:90%}
+.chat-user{background:var(--brand-green-soft);margin-left:auto;margin-right:0}
+.chat-model{display:block;font-size:.78rem;margin-top:4px}
+#feedback:not(:empty),output:not(:empty){display:block;margin:10px 0;font-weight:600}
+.review{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+fieldset{min-width:0;width:100%;border:1px solid var(--border);border-radius:10px}
+input:not([type=checkbox]),select{max-width:100%}
+.steps{padding:4px clamp(6px,2vw,18px) 8px}
+.steps ol{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:step}
+.steps li{counter-increment:step;border-top:2px solid var(--brand-green-border);padding-top:12px}
+.steps h3:before{content:counter(step) ". ";color:var(--brand-green)}
+.steps p{margin-top:4px;color:var(--text-secondary)}
+details{margin:12px 0}summary{color:var(--brand-green)}
+#map{height:clamp(320px,50vh,520px);border-radius:12px;background:var(--bg-secondary);isolation:isolate}
+@media(max-width:620px){main{padding-top:16px}nav{min-height:54px;gap:12px}nav a{font-size:.9rem}.steps ol{grid-template-columns:1fr}.compose-actions button{flex:1}}
+</style>
+</head>
+<body>
+<header><nav aria-label="Navegación principal"><div class="brand-group"><a class="brand" href="#chat">Camino Rural <span style="white-space:nowrap">· v{{VERSION}}</span></a><a class="changes" href="/changelog">Ver changelog</a></div><a href="#mapa">Mapa</a><a href="#avisos">Mis avisos</a></nav></header>
+<main>
+<section id="chat" class="panel chat" aria-labelledby="chat-title">
+<div class="chat-head"><h1 id="chat-title">¿Qué necesitás llevar o traer?</h1>
+<p>Contale al asistente qué necesitás del pueblo o si tenés lugar en un viaje.</p></div>
+<div class="chat-body">
+<div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
+<label for="draft">Tu mensaje</label>
+<textarea id="draft" rows="2" maxlength="2000" aria-describedby="send-help" placeholder="Por ejemplo: Mañana vuelvo de Armstrong y tengo lugar en la chata."></textarea>
+<div class="bar compose-actions"><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button></div>
+<small id="send-help">Enter para enviar · Shift+Enter para un salto de línea. Podés revisar el dictado antes de enviarlo.</small>
+<div id="feedback" role="status"></div>
+<div class="review"><button id="preview">Revisar aviso</button>
+<fieldset hidden id="locations"><legend id="point-legend">Confirmá los dos lugares</legend><div class="bar"><label>Tu nombre o alias <input id="profile-name" maxlength="60" autocomplete="nickname"></label></div><p id="locations-role"></p><small>Marcá los dos puntos en el mapa. Tocá un marcador para ver su nombre. Podés escribir un nombre de referencia o usar el GPS si estás en ese lugar.</small><div class="bar"><label><span id="origin-label">Origen</span> <input id="point-origin" maxlength="200"></label><button id="gps-origin">Usar mi ubicación para origen</button></div><div class="bar"><label><span id="destination-label">Destino</span> <input id="point-destination" maxlength="200"></label><button id="gps-destination">Usar mi ubicación para destino</button></div><div class="bar"><label>Punto para marcar <select id="pin-target"><option id="origin-option" value="origin">Origen</option><option id="destination-option" value="destination">Destino</option></select></label></div><details id="neighbor-location" hidden><summary>Mi ubicación como vecino (opcional)</summary><label><span id="home-label">Ubicación del vecino</span> <input id="point-home" maxlength="200" placeholder="Dirección o referencia rural"></label> <button id="gps-home">Usar mi ubicación</button><small>Referencia privada. La entrega se hace en el punto de entrega del objeto.</small></details><div id="additional-pickups"></div><label id="return-leg" hidden><input id="return-to-start" type="checkbox"> Después de mi destino personal, vuelvo al punto de salida</label><div id="notice-map" style="height:280px" aria-label="Marcar origen y destino del aviso"></div><label><input type="checkbox" id="confirm-points"> <span id="confirmation-label">Confirmo origen y destino</span></label><output id="location-status" aria-live="polite"></output></fieldset>
+<button id="discard-preview" hidden>Cancelar vista previa</button><button id="publish" class="primary" hidden>Publicar aviso</button>
+<output id="summary"></output></div>
+<p><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
+</div></section>
+<section class="steps" aria-labelledby="guia"><h2 id="guia">Cómo publicar un aviso</h2>
+<ol><li><h3>Contá tu plan</h3><p>Escribí o dictá qué necesitás trasladar o qué viaje ofrecés.</p></li>
+<li><h3>Revisá los datos</h3><p>Respondé las preguntas del asistente y confirmá el origen y el destino.</p></li>
+<li><h3>Publicá tu aviso</h3><p>Después podés buscar vecinos con pedidos o viajes compatibles en <a href="#avisos">Mis avisos</a>.</p></li></ol></section>
+<section id="mapa" class="panel" aria-labelledby="map-title"><h2 id="map-title">Mapa de recorridos</h2>
+<p>Probá un viaje de ejemplo a Armstrong y compará cuánto cambia la vuelta si entregás pedidos a tus vecinos. Pasá el cursor por una estancia para ver el pedido o tocala para abrir su ficha.</p>
+<div class="bar"><label for="scenario">Recorrido de ejemplo</label> <select id="scenario"><option value="door">Entregar en las tres estancias</option><option value="neighbor">El vecino retira en mi estancia</option></select></div>
+<p id="scenario-detail"></p>
+<details open><summary>Ver estancias y pedidos del ejemplo</summary><ol id="demo-orders"></ol>
+<small>Tocá un nombre para ver el casco en la imagen satelital. Los nombres son ficticios. La línea sigue caminos rurales hasta Armstrong y termina en el camino más próximo a cada casco. Los accesos, el estado del camino y los permisos de ingreso requieren verificación.</small></details>
+<div id="map" aria-label="Mapa del recorrido rural"></div>
+<details><summary>Editar las paradas del recorrido</summary><div class="bar"><label>Marcar <select id="mode"><option value="stop">Entrega en un campo</option><option value="start">Mi estancia de salida</option><option value="end">Estancia de regreso</option></select></label><button id="undo">Quitar última parada</button><button id="reset">Restablecer ejemplo</button></div><p><small>Podés mover los marcadores o agregar entregas tocando el mapa. Armstrong se mantiene como parada de compras para comparar el viaje completo.</small></p></details>
+<div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
+<output id="result" aria-live="polite"></output></section>
+<section id="avisos" class="panel"><h2>Mis avisos y coincidencias</h2><p>Consultá los avisos publicados desde este navegador. Revisá espacio y horarios antes de coordinar con un vecino.</p>
+<div class="bar"><button id="refresh">Actualizar coincidencias</button></div><div id="list" aria-live="polite"></div><div id="operations" aria-live="polite"></div></section>
+</main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
+</body></html>
