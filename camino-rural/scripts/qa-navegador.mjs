@@ -49,7 +49,8 @@ globalThis.fetch=async(uri,opts)=>{
     else if(prompt==='Ofrecer viaje'){
       const context=messages.find(m=>m.content.startsWith('Mis fichas guardadas'));
       const [{id}]=JSON.parse(context.content.slice(context.content.indexOf('[')));
-      data={...common,kind:'oferta',vehicleId:id,minimumFee:100,kg:50,detail:'Viaje QA',loads:[{name:'caja',available:true,kg:0,volumeM3:0}]};
+      // La ficha inicial declara ida. El recorrido de prueba agrega la vuelta desde el chat.
+      data={...common,kind:'oferta',vehicleId:id,minimumFee:100,kg:50,detail:'Viaje QA',returnToStart:false,loads:[{name:'caja',available:true,kg:0,volumeM3:0}]};
     }else if(prompt==='Enviar caja')data={...common,kind:'pedido',detail:'Caja QA',quantity:1,kg:10,lengthM:.5,widthM:.4,heightM:.3,partiallyDeclared:true,cargo:{safety:'ordinaria',category:'general',needs:[]}};
     else throw Error('Consulta inesperada');
     return Response.json({choices:[{message:{content:JSON.stringify(data)},finish_reason:'stop'}]});
