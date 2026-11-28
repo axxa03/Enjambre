@@ -1,4 +1,5 @@
 [
+  {"version":"0.20.2","changes":["El chat de caminos diferencia reportes escritos como «hay un camión parado» de consultas, interpreta expresiones habituales y recoge varios datos de una sola respuesta.","El chat reconoce coordenadas de inicio y fin de un tramo y permite confirmar la publicación por mensaje después de mostrar la ficha.","Agrega 20 escenarios automatizados de publicación conversacional con persistencia."]},
   {"version":"0.20.1","changes":["La revisión de una oferta usa el perfil del navegador para validar la ficha del vehículo que ya está registrado."]},
   {"version":"0.20.0","changes":["Agrega chat, mapa e historial de alertas comunitarias con geometrías y fotos.","Permite corroborar reportes, revisar contradicciones, administrar vigencias y recibir avisos de zonas y operaciones.","Agrega la simulación de Armstrong con datos aislados."]},
   {"version":"0.19.9","changes":["La revisión aclara cómo convertir las medidas de cada bulto de centímetros a metros."]},

@@ -207,7 +207,23 @@ async function encodePhoto(file){
   }finally{bitmap.close();}
 }
 
+// Primero van las expresiones específicas, como «los camiones no pasan
+// pero los autos sí». Una clasificación genérica por «barro» perdería ese dato.
 const intakeRules=[
+  [/\b(?:camiones|pesados)\b/,/\bno pasan\b|\bdificultad\b/, 'camino','Dificultad para vehículos pesados'],
+  [/\bembarrad[oa]s?\b/,/./, 'camino','Barro'],
+  [/\bderrumbe|\bse vino abajo la barranca/,/./, 'camino','Desmoronamiento'],
+  [/\b(?:cortaron el camino|camino cortado)\b/,/./, 'camino','Camino cortado'],
+  [/\bpuente\b/,/\b(?:rompio|danad[oa]|rot[oa]|destruid[oa])\b/, 'infraestructura','Puente dañado'],
+  [/\bpuente\b/,/\b(?:inundad[oa]|agua tapo|cubierto de agua)\b/, 'infraestructura','Puente inundado'],
+  [/\btranqueras?\b/,/\bcerr(?:aron|ad[oa]s?)\b/, 'infraestructura','Acceso cerrado'],
+  [/\bchoc(?:aron|o|que)\b/,/./, 'circulacion','Accidente'],
+  [/\bencaj(?:o|ad[oa]|aron)\b/,/./, 'circulacion','Vehículo encajado'],
+  [/\b(?:motoniveladora|tractor|maquinaria)\b/,/\btrabaj(?:a|an|ando)\b/, 'circulacion','Maquinaria trabajando'],
+  [/\b(?:camion|vehiculo|auto)\b/,/\b(?:parad[oa]|detenid[oa])\b/, 'circulacion','Vehículo detenido'],
+  [/\b(?:cae|cayendo|cayo) piedra\b/,/./, 'clima','Granizo'],
+  [/\bneblina\b/,/./, 'clima','Niebla'],
+  [/\b(?:otro tipo de aviso|situacion distinta)\b/,/./, 'otros','Otro'],
   [/lluvias?/,/inund/, 'clima','Inundación por lluvias'],
   [/puente/,/danad|rot|destruid/, 'infraestructura','Puente dañado'],
   [/puente/,/inund/, 'infraestructura','Puente inundado'],
@@ -220,8 +236,9 @@ function classify(value){
   const text=normal(value);
   const rule=intakeRules.find(([first,second,group,subtype])=>first.test(text)&&second.test(text)&&policy.categories[group]?.includes(subtype));
   if(rule)return rule.slice(2);
+  const words=' '+text.replace(/[^a-z0-9 ]+/g,' ')+' ';
   for(const [group,subtypes] of Object.entries(policy.categories)){
-    const match=subtypes.find(kind=>text.includes(normal(kind)));
+    const match=subtypes.find(kind=>words.includes(' '+normal(kind)+' ')||kind==='Obra'&&/\bobras\b/.test(text));
     if(match)return [group,match];
   }
   const stems=[[/pozo/,'camino','Pozos'],[/huellon/,'camino','Huellones'],[/encajad/,'circulacion','Vehículo encajado'],[/tranquer.*cerrad/,'infraestructura','Acceso cerrado'],[/cortad|no (?:se )?puede pasar/,'camino','Camino cortado']];
@@ -235,7 +252,9 @@ function parsePoint(value){
 }
 function observation(value){
   const clean=normal(value);
-  if(/^ahora$/.test(clean))return now();
+  const minutesAgo=clean.match(/\bhace\s+(\d{1,4})\s+minutos?\b/);
+  if(minutesAgo)return now()-Number(minutesAgo[1])*60000;
+  if(/\b(?:ahora|recien|hace un rato)\b/.test(clean))return now();
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'}).format();
   const relative=clean.match(/\b(hoy|ayer)(?:\s+(?:a las )?(\d{1,2})(?::(\d{2}))?\s*(?:hs|h)?\b)?/);
   if(relative){
@@ -247,20 +266,41 @@ function observation(value){
   const iso=value.match(/\b(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\b/);
   return iso?Date.parse(iso[1]+'T'+iso[2]+':00-03:00'):null;
 }
-function seed(value){
+function reportGeometry(value){
+  const point=parsePoint(value);
+  const span=value.match(/\bdesde\s+(.+?)\s+hasta\s+(.+)/i);
+  if(span){
+    const start=parsePoint(span[1]),end=parsePoint(span[2]);
+    if(start&&end&&start.some((coordinate,i)=>coordinate!==end[i]))return {type:'LineString',coordinates:[start,end]};
+  }
+  return point?{type:'Point',coordinates:point}:null;
+}
+function impact(value){
+  const text=normal(value);
+  // Sólo se publica un corte si el usuario describe un bloqueo explícito.
+  // La restricción de un tipo de vehículo o un carril libre indican precaución.
+  if(/\b(?:los autos si|un carril libre|paso alternado|paso parcial)\b/.test(text))return 'Precaución';
+  if(/\b(?:esta cortad[oa]|no se puede (?:pasar|circular|cruzar|entrar)|no hay paso|no dejan pasar a nadie|totalmente intransitable)\b/.test(text))return 'Camino cortado';
+  if(/\b(?:precaucion|cuidado|despacio|cuesta circular|dificil circular|apenas se ve)\b/.test(text))return 'Precaución';
+  if(/\b(?:informativo|se circula normalmente|el camino esta libre|se pasa normalmente)\b/.test(text))return 'Informativo';
+  return undefined;
+}
+function extractReportFields(value){
   const clean=normal(value);
   const [category,subtype]=classify(value);
-  const place=value.match(/\b(?:localidad|cerca de)\s+([^,.;]+),\s*([^,.;]+)/i);
-  const reference=value.match(/\b((?:el )?camino (?:hacia|a|entre|al|desde|del) [^,.;]+|(?:km|kilómetro)\s+\d+[^,.;]*)/i);
-  const point=parsePoint(value);
-  const explicitClosed=/\b(?:esta cortad[oa]|no se puede (?:pasar|circular)|totalmente intransitable)\b/.test(clean);
-  return {id:crypto.randomUUID(),description:value,category,subtype,
-    severity:explicitClosed?'Camino cortado':/transitable con precaucion|dificil circular|se puede pasar con cuidado/.test(clean)?'Precaución':undefined,
-    observed:/\b(hoy|ayer|ahora)\b/.test(clean)?observation(clean.match(/\b(?:hoy|ayer|ahora)(?:\s+(?:a las )?\d{1,2}(?::\d{2})?)?/)[0]):observation(value),
-    ongoing:/ya (?:esta transitable|se soluciono)|ya no (?:ocurre|sigue)/.test(clean)?false:/sigue (?:ocurriendo|inundado|cortado)|en este momento/.test(clean)?true:undefined,
-    locality:place?.[1]?.trim()||(scope==='armstrong'?'Armstrong':byId('locality').value.trim()),
-    province:place?.[2]?.trim()||(scope==='armstrong'?'Santa Fe':byId('province').value.trim()),
-    reference:reference?.[1]??'',geometry:point?{type:'Point',coordinates:point}:null};
+  const place=value.match(/\b(?:localidad(?: de)?|(?:es|queda|ocurre) en|cerca de)\s+([^,.;]+),\s*([^,.;]+)/i);
+  const reference=value.match(/\b((?:el )?(?:camino (?:hacia|a|entre|al|desde|del)|acceso (?:al|a|hacia|del)) [^,.;]+|(?:km|kilómetro)\s+\d+[^,.;]*)/i);
+  const observed=observation(value);
+  const ongoing=/\b(?:ya (?:esta transitable|se soluciono)|ya no (?:ocurre|sigue))\b/.test(clean)?false:
+    /\b(?:sigue (?:ocurriendo|inundad[oa]|cortad[oa]|igual)|en este momento|todavia pasa)\b/.test(clean)?true:undefined;
+  return {category,subtype,severity:impact(value),observed:Number.isFinite(observed)&&observed<=now()+300000?observed:null,
+    ongoing,locality:place?.[1]?.trim(),province:place?.[2]?.trim(),reference:reference?.[1],geometry:reportGeometry(value)};
+}
+function seed(value){
+  const fields=extractReportFields(value);
+  return {id:crypto.randomUUID(),description:value,...fields,
+    locality:fields.locality||(scope==='armstrong'?'Armstrong':byId('locality').value.trim()),
+    province:fields.province||(scope==='armstrong'?'Santa Fe':byId('province').value.trim())};
 }
 const questions={
   description:'¿Qué observaste?',
@@ -276,14 +316,15 @@ const questions={
   attachment:'¿Querés adjuntar una foto? También podés revisar sin foto.'
 };
 const requiredFields=['description','category','subtype','severity','reference','locality','province','geometry','observed','ongoing'];
-let currentField;
+let currentField, reviewRevision=0;
 function validDraftField(key){return key==='ongoing'?typeof draft[key]==='boolean':!!draft[key];}
 async function advance(){
+  const revision=++reviewRevision;
   const field=editField??requiredFields.find(key=>!validDraftField(key))??(!draft.attachment?'attachment':null);
   currentField=field;
   choose({},()=>{});
   byId('review').hidden=true;
-  if(!field){await review();return;}
+  if(!field){await review(revision);return;}
   message(questions[field]);
   if(field==='category')choose(heading,value=>answer(value));
   if(field==='subtype')choose(options(policy.categories[draft.category]),value=>answer(value));
@@ -294,6 +335,19 @@ async function advance(){
 }
 async function answer(value){
   const field=currentField, clean=normal(value);
+  if(field===null){
+    if(!byId('review').hidden&&/^(?:confirmo la publicacion|confirmo y publica|publica el aviso)[.!]?$/.test(clean))return publish({});
+    message('Para publicar, escribí «Confirmo la publicación» o usá el botón de la ficha.');
+    return;
+  }
+  if(!editField&&field!=='attachment'){
+    // Una respuesta puede aportar varios datos. Completar sólo los huecos
+    // detectados conserva lo anterior y evita repetir preguntas.
+    for(const [key,extracted] of Object.entries(extractReportFields(value))){
+      if(extracted!=null&&!validDraftField(key))draft[key]=extracted;
+    }
+    if(validDraftField(field))return advance();
+  }
   switch(field){
     case 'category':{
       const key=Object.keys(heading).find(k=>k===clean||normal(heading[k])===clean);
@@ -328,11 +382,10 @@ async function answer(value){
       break;
     }
     case 'attachment':
-      if(!['skip','no','sin foto'].includes(clean))throw Error('Adjuntá una foto o elegí revisar sin foto.');
+      if(!/^(?:skip|no(?:,? gracias)?|sin foto(?:,? gracias)?)[.!]?$/.test(clean))throw Error('Adjuntá una foto o elegí revisar sin foto.');
       draft.attachment=true;
       if(editField==='attachment')draft.photo=null;
       break;
-    case null:throw Error('Usá la ficha para confirmar o corregir el reporte.');
     default:{
       const limits={description:1000,reference:300,locality:100,province:100};
       if(value.length>limits[field])throw Error('Acortá esa respuesta.');
@@ -342,10 +395,10 @@ async function answer(value){
   editField=null;
   await advance();
 }
-async function review(){
+async function review(revision=++reviewRevision){
   const prepared=draft, version=generation;
   const {duplicates}=await api({mode:'check'},prepared);
-  if(version!==generation||prepared!==draft)return;
+  if(version!==generation||prepared!==draft||revision!==reviewRevision)return;
   const box=byId('review');
   box.hidden=false;
   const state=prepared.ongoing?'Sigue ocurriendo':'Ya no ocurre';
@@ -362,6 +415,7 @@ async function review(){
     fields.append(button('Corregir '+label,()=>{editField=field;return advance();}));
   }
   box.append(fields);
+  if(!duplicates.length)box.append(node('p','También podés escribir «Confirmo la publicación» en el chat.'));
   if(duplicates.length)box.append(node('h4','Posibles duplicados'));
   for(const item of duplicates)box.append(button('Confirmar y asociar con '+item.reference,()=>publish({associate:item.id})));
   box.append(button(duplicates.length?'Confirmar y publicar por separado':'Confirmar y publicar',()=>publish({separate:duplicates.length>0})));
@@ -380,6 +434,7 @@ async function publish(extra){
     if(version!==generation)return;
     draft=null;
     currentField=null;
+    intention='auto';
     byId('review').hidden=true;
     message('Aviso guardado · '+oneLine(saved));
     await Promise.all([refresh(),inbox(),showDetail(saved.id)]);
@@ -495,6 +550,13 @@ byId('consult').onclick=()=>{
   draft=null;editField=null;intention='consult';byId('review').hidden=true;choose({},()=>{});
   message('¿Qué camino, localidad o situación querés consultar?');byId('message').focus();
 };
+function isCommunityQuestion(value){
+  const clean=normal(value);
+  // «Hay un camión parado» es un reporte. «Hay avisos de…» y una
+  // pregunta señalada con signos abren la consulta de la comunidad.
+  return /^(?:¿|como esta|hay (?:avisos|reportes)|se puede |consulta\b|que avisos)/.test(clean)||
+    /\?$/.test(clean)&&/^(?:hay |que |cuando |donde |cual )/.test(clean);
+}
 byId('chat').onsubmit=event=>{
   event.preventDefault();
   run(async()=>{
@@ -505,7 +567,7 @@ byId('chat').onsubmit=event=>{
     showStatus('');
     message(value,'user');
     if(draft){await answer(value);return;}
-    if(intention==='consult'||intention==='auto'&&/^(?:¿|como esta|hay |se puede |consulta|que avisos)/.test(normal(value))){
+    if(intention==='consult'||intention==='auto'&&isCommunityQuestion(value)){
       await consult(value);return;
     }
     draft=seed(value);intention='report';

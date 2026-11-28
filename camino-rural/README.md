@@ -20,7 +20,7 @@ Desde esta carpeta, con Node 22 o posterior, ejecutá `node scripts/demo-local.m
  
 ### Alertas comunitarias
 
-`/caminos` sirve el asistente de reportes, mapa, historial y bandeja, con acceso independiente de logística. El asistente de caminos interpreta texto con reglas de clasificación y solicita los datos faltantes. El usuario revisa gravedad y geometría antes de publicar. El audio se transcribe con el proveedor de voz existente. El navegador reencodifica las fotos para descartar metadatos y reducir tamaño.
+`/caminos` sirve el asistente de reportes, mapa, historial y bandeja, con acceso independiente de logística. El asistente de caminos interpreta texto con reglas de clasificación y solicita los datos faltantes. Puede recuperar varios datos en una misma respuesta y acepta «Confirmo la publicación» cuando la ficha ya está visible. `node scripts/test-community-chat.mjs` ejercita 20 conversaciones contra el Worker y SQLite. El usuario revisa gravedad y geometría antes de publicar. El audio se transcribe con el proveedor de voz existente. El navegador reencodifica las fotos para descartar metadatos y reducir tamaño.
 
 `worker/community.mjs` crea sus propias tablas en D1 o SQLite. Los reportes y testimonios se conservan como eventos con participantes seudónimos. La identidad de navegador actúa como credencial de posesión y no reemplaza una cuenta recuperable ni una verificación de personas. Moderación usa `LOGISTICS_ADMIN_TOKEN` y deja registro de cambios. La consulta calcula el estado vigente según el historial y los plazos configurados, sin requerir un cron. La simulación separa sus tablas lógicamente por ámbito y usa una geometría de viaje ficticia.
 
