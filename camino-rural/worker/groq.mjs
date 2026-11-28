@@ -71,12 +71,14 @@ function aiConnection(env,audio,codex=false){
 }
 export async function groq(request,env,path){
   if(request.method!=='POST')return error('Usá POST.',405);
-  const preferred=path==='/api/chat'?request.headers.get('X-Chat-Provider')??'codex':null;
+  const preferred=path!=='/api/voz'?request.headers.get('X-Chat-Provider')??'codex':null;
   if(preferred!==null&&!['codex','groq'].includes(preferred))return error('Proveedor de chat inválido.',400);
   const connections=[];
+  // Exponer el motivo del respaldo sin devolver la URL, secretos ni errores del puente.
+  let codexFallback;
   // El puente temporal puede vencer o caerse. El respaldo usa su propia URL y claves.
   if(preferred==='codex'){
-    try{connections.push(aiConnection(env,false,true));}catch{}
+    try{connections.push(aiConnection(env,false,true));}catch{codexFallback='Codex CLI no está configurado correctamente.';}
   }
   try{connections.push(aiConnection(env,path==='/api/voz'));}catch(e){
     if(!connections.length)return error(e.message,503);
@@ -126,6 +128,7 @@ export async function groq(request,env,path){
         const reasoning=connection.groq?{max_completion_tokens:4096,reasoning_effort:activeEffort,...(preview?{response_format:{type:'json_object'}}:{}),...(model.startsWith('openai/')?{include_reasoning:false}:{reasoning_format:'hidden'})}:{};
         const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model,...reasoning}):body,signal:AbortSignal.timeout(45000)});
         if(!r.ok){
+          if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback=r.status===410?'Venció el acceso temporal a Codex CLI.':r.status===429?'Codex CLI está ocupado o alcanzó su límite.':'Codex CLI devolvió HTTP '+r.status+'.';
           failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
           if(r.status===401||r.status===403)break;
           if(r.status===429&&index+1<initialRoutes){
@@ -169,6 +172,7 @@ export async function groq(request,env,path){
                 offerCapacity(vehicle,loads,ficha.kg);
               }
             }catch{
+              if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback='Terra devolvió una ficha inválida.';
               failure='La ficha llegó en un formato inválido. Intentá nuevamente.';
               // El respaldo recibe una instrucción de corrección sin reutilizar
               // texto del proveedor ni pedir nuevamente datos al usuario.
@@ -178,11 +182,15 @@ export async function groq(request,env,path){
               continue;
             }
           }
-          return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?activeEffort:undefined});
+          return Response.json({text,model,codexFallback,reasoning_effort:connection.groq&&endpoint==='chat/completions'?activeEffort:undefined});
         }
+        if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback='Terra devolvió una respuesta vacía o incompleta.';
         failure='La respuesta llegó vacía o incompleta. Intentá nuevamente.';
-      }catch{failure='No se pudo conectar con el proveedor.';}
+      }catch(error){
+        if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback=error.name==='TimeoutError'?'Codex CLI tardó demasiado.':'Falló la conexión con Codex CLI.';
+        failure='No se pudo conectar con el proveedor.';
+      }
     }
   }
-  return error(failure,502);
+  return error(codexFallback?codexFallback+' '+failure:failure,502);
 }

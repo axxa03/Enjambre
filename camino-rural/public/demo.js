@@ -136,7 +136,7 @@ el('close-chat-roads').onclick=()=>{
   el('draft').focus();
 };
 
-async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='chat'?d:d.text;}
+async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='voz'?d.text:d;}
 function renderChat(){
   const container=el('messages');container.replaceChildren();
   const names={'codex-cli':'Codex CLI · GPT-6.1 Terra Medium','qwen/qwen3.8-27b':'Groq · Qwen 3.8 27B','openai/gpt-oss-120b':'Groq · GPT-OSS 120B','openai/gpt-oss-20b':'Groq · GPT-OSS 20B'};
@@ -147,7 +147,7 @@ function renderChat(){
     const text=document.createElement('div');text.textContent=(message.role==='user'?'Vos · ':'Asistente · ')+message.content;row.append(text);
     if(message.role==='assistant'&&message.model){
       const label=document.createElement('small');label.className='chat-model';
-      label.textContent=names[message.model]??message.model;row.append(label);
+      label.textContent=(names[message.model]??message.model)+(message.codexFallback?' · Respaldo: '+message.codexFallback:'');row.append(label);
     }
     container.append(row);
   }
@@ -162,7 +162,7 @@ el('send').onclick=async()=>{
   try{
     const user={role:'user',content};
     const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json','X-Chat-Provider':el('chat-provider')?.value||'codex'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
-    history.push(user,{role:'assistant',content:answer.text,model:answer.model});
+    history.push(user,{role:'assistant',content:answer.text,model:answer.model,codexFallback:answer.codexFallback});
     // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
     if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
     renderChat();
@@ -621,10 +621,11 @@ async function reviewNotice(messages){
   el('preview').disabled=true;
   setNotice('summary','Preparando vista previa…','loading');
   try{
-    // El servidor valida la capacidad con la ficha del vehículo de este perfil.
-    const raw=await ask('preview',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
-    const data=JSON.parse(raw.replace(/^\s*```(?:json)?|```\s*$/g,''));
-    if(data.missing){setNotice('summary',data.missing,'warning');return;}
+    // La revisión comparte el proveedor del chat, incluido su respaldo.
+    const answer=await ask('preview',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json','X-Chat-Provider':el('chat-provider')?.value||'codex'},body:JSON.stringify(await fleetContext(messages))});
+    const fallback=answer.codexFallback?' · Groq como respaldo. '+answer.codexFallback:'';
+    const data=JSON.parse(answer.text.replace(/^\s*```(?:json)?|```\s*$/g,''));
+    if(data.missing){setNotice('summary',data.missing+fallback,'warning');return;}
     pending={...data,id:crypto.randomUUID()};
     // El modelo puede omitir datos aun cuando devuelve JSON bien formado.
     // Pedir una aclaración antes de presentar una ficha imposible de guardar.
@@ -638,7 +639,7 @@ async function reviewNotice(messages){
       const v=data.vehicle;
       el('summary').textContent=[v.name,v.brand,v.model,v.type,v.year,v.fuel,v.litersPer100Km+' L/100 km',v.maxKg+' kg',v.volumeM3+' m³',
         [v.lengthM,v.widthM,v.heightM].join(' × ')+' m',...v.compartments.map(c=>c.name+' ('+c.maxKg+' kg, '+c.volumeM3+' m³'+(c.lengthM!=null?', interior '+[c.lengthM,c.widthM,c.heightM].join(' × ')+' m':'')+')'),...v.restrictions,...(v.equipment??[]),...(v.excludedCargo??[]).map(c=>'Excluye '+c)].filter(Boolean).join(' · ');
-      previewSummary=el('summary').textContent;setNotice('summary',previewSummary,'info');savePreview();
+      previewSummary=el('summary').textContent+fallback;setNotice('summary',previewSummary,'info');savePreview();
       el('discard-preview').hidden=false;el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
     }
     el('publish').textContent='Publicar aviso';
@@ -669,7 +670,7 @@ async function reviewNotice(messages){
     const contextLabels={originJurisdiction:'Jurisdicción de origen',destinationJurisdiction:'Jurisdicción de destino',flexibility:'Flexibilidad',requestType:'Tipo de pedido',product:'Producto',availability:'Disponibilidad'};
     for(const [key,value] of Object.entries(data.context??{}))if(contextLabels[key])el('summary').textContent+=' · '+contextLabels[key]+': '+value;
     prepareEndpoints(data);
-    previewSummary=el('summary').textContent;setNotice('summary',previewSummary,'info');savePreview();
+    previewSummary=el('summary').textContent+fallback;setNotice('summary',previewSummary,'info');savePreview();
     el('discard-preview').hidden=false;el('publish').hidden=false;
   }catch(e){pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;setNotice('summary','No se pudo preparar el aviso. '+e.message,'error');}
   finally{el('preview').disabled=false;}

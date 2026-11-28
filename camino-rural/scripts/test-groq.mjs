@@ -43,6 +43,19 @@ try{
   routed=await groq(groqOnly,terra,'/api/chat');
   assert.equal((await routed.json()).model,primary);
   assert.deepEqual(providerCalls,[[false,'Bearer test']]);
+  providerCalls.length=0;
+  globalThis.fetch=async url=>{
+    const bridge=url.startsWith('https://bridge.example/');
+    providerCalls.push(bridge);
+    return bridge&&codexStatus!==200?new Response(null,{status:codexStatus}):completion('{"missing":"¿En qué vas?"}');
+  };
+  codexStatus=200;
+  assert.equal((await (await groq(request(),terra,'/api/preview')).json()).model,'codex-cli');
+  codexStatus=410;
+  const previewFallback=await (await groq(request(),terra,'/api/preview')).json();
+  assert.equal(previewFallback.model,primary);
+  assert.match(previewFallback.codexFallback,/Venció/);
+  assert.deepEqual(providerCalls,[true,true,false]);
   let result=await run([completion('Hola')]);
   assert.equal(result.data.model,primary);assert.equal(result.calls.length,1);
   assert.equal(result.calls[0].reasoning_effort,'high');
