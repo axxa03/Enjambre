@@ -620,6 +620,9 @@ async function reviewNotice(messages){
   if(!messages.length){setNotice('summary','Contá qué necesitás llevar o qué viaje ofrecés.','warning');return;}
   el('preview').disabled=true;
   setNotice('summary','Preparando vista previa…','loading');
+  // La revisión se abre debajo del chat. Mostrá su estado aunque el historial
+  // ocupe toda la pantalla y mantené el resumen delante del mapa y los campos.
+  el('summary').scrollIntoView({block:'start'});
   try{
     // La revisión comparte el proveedor del chat, incluido su respaldo.
     const answer=await ask('preview',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json','X-Chat-Provider':el('chat-provider')?.value||'codex'},body:JSON.stringify(await fleetContext(messages))});

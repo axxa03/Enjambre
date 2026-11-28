@@ -38,7 +38,7 @@ globalThis.fetch=async(uri,opts)=>{
     const review=messages[0].content.includes('devolvé solo {"action":"review"}');
     if(review&&prompt==='Quiero avisar que el camino está inundado hoy')
       return Response.json({choices:[{message:{content:'{"action":"road_report"}'},finish_reason:'stop'}]});
-    if(review&&['Guardar camioneta','Ofrecer viaje','Enviar caja'].includes(prompt))
+    if(review&&['Guardar camioneta','Ofrecer viaje','Enviar caja','Revisar pedido incompleto'].includes(prompt))
       return Response.json({choices:[{message:{content:'{"action":"review"}'},finish_reason:'stop'}]});
     if(review&&prompt==='Buscá coincidencias para mis pedidos')
       return Response.json({choices:[{message:{content:'{"action":"matches","kind":"pedido"}'},finish_reason:'stop'}]});
@@ -54,6 +54,7 @@ globalThis.fetch=async(uri,opts)=>{
       // La ficha inicial declara ida. El recorrido de prueba agrega la vuelta desde el chat.
       data={...common,kind:'oferta',vehicleId:id,minimumFee:100,kg:50,detail:'Viaje QA',returnToStart:false,loads:[{name:'caja',available:true,kg:0,volumeM3:0}]};
     }else if(prompt==='Enviar caja')data={...common,kind:'pedido',detail:'Caja QA',quantity:1,kg:10,lengthM:.5,widthM:.4,heightM:.3,partiallyDeclared:true,cargo:{safety:'ordinaria',category:'general',needs:[]}};
+    else if(prompt==='Revisar pedido incompleto')data={missing:'¿Cuánto pesa?'};
     else throw Error('Consulta inesperada');
     return Response.json({choices:[{message:{content:JSON.stringify(data)},finish_reason:'stop'}]});
   }
@@ -73,7 +74,7 @@ const base='http://localhost';
 const leafletCdn='https://unpkg.com/leaflet@1.9.4/dist/';
 let browser;
 const errors=[];
-try{
+qa: try{
   browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_BIN,headless:true,args:['--use-fake-device-for-media-stream']});
   async function profile(width){
     const context=await browser.newContext({viewport:{width,height:840},permissions:['geolocation','microphone']});
@@ -99,6 +100,27 @@ try{
     assert.equal(await page.evaluate(()=>typeof window.L?.map),'function','Chrome debe cargar Leaflet para verificar los mapas');
     return page;
   }
+  // La apertura automática tiene que mostrar la ficha o el dato que falta
+  // sin un segundo clic ni desplazamiento manual, en escritorio y celular.
+  for(const width of [390,1280]){
+    const reviewPage=await profile(width);
+    await reviewPage.locator('#chat-provider').selectOption('groq');
+    for(const [prompt,result] of [['Enviar caja',/Caja QA/],['Revisar pedido incompleto',/¿Cuánto pesa?/]]){
+      await reviewPage.locator('#draft').fill(prompt);
+      await reviewPage.locator('#send').click();
+      await reviewPage.locator('#summary').getByText(result).waitFor();
+      await reviewPage.waitForFunction(()=>{
+        const {top,bottom}=document.getElementById('summary').getBoundingClientRect();
+        return top>=0&&bottom<=window.innerHeight;
+      });
+    }
+    await reviewPage.context().close();
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Ficha automática y aclaración visibles en celular y computadora');
+
+  if(process.argv.includes('--review-only'))break qa;
+
   const driver=await profile(1100), neighbor=await profile(390);
   const concept=neighbor.getByRole('link',{name:/Demo conceptual de AgroPool/});
   const agroPool='https://agropool-servicios-agricolas.acousticturtle5.chatgpt.site/';

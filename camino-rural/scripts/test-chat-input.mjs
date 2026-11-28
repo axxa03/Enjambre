@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 // Cargar los handlers reales sin Leaflet ni servicios externos permite controlar
 // la restauración y la respuesta pendiente, donde Enter podía duplicar envíos.
 const elements={};
-const makeElement=()=>({value:'',dataset:{},children:[],append(...children){this.children.push(...children);},replaceChildren(){this.children=[];},get childElementCount(){return this.children.length;},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
+const makeElement=()=>({value:'',dataset:{},scrollIntoView(){},children:[],append(...children){this.children.push(...children);},replaceChildren(){this.children=[];},get childElementCount(){return this.children.length;},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
 const element=id=>elements[id]??=makeElement();
 let resolveChat, calls=0, profileHeader, previewHeader, pollRoads, showRoad=true;
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
