@@ -25,6 +25,10 @@ Los avisos confirmados se guardan en D1 (Sites) y en SQLite dentro de .sites-run
 
 La vista previa se conserva en el navegador con una clave vinculada a la conversación. Al recargar, se recuperan la ficha, los puntos elegidos, las referencias y el horario de regreso. La confirmación comienza desmarcada. Al publicar o cancelar se elimina la copia local.
 
+Al marcar los dos puntos de un viaje, la misma vista previa consulta y dibuja la ruta base por caminos. Si se activa el regreso, incluye ambos tramos. Durante una caída del proveedor se pueden guardar los puntos y la ruta se verifica antes de cotizar.
+
+La vista previa de una oferta muestra el límite del vehículo, la ocupación por sector y el espacio libre en kilos y metros cúbicos. La carga propia de un sector cerrado consume capacidad global. El servidor aplica la misma regla al preparar el borrador y al publicar.
+
 El índice 1 del viaje es la parada de compras: la comparación base debe conservarla incluso cuando salida y regreso coinciden. Quitar entregas no elimina esa parada. Arrastrar el origen mueve también el regreso si ambos seguían coincidiendo. El radio máximo de ajuste de OSRM es 75 m para impedir que un clic en medio del campo se convierta silenciosamente en una parada sobre una ruta distante. El modo de retiro por vecino es una alternativa manual de demostración, sin asignación automática de pedidos.
 
 ## Modelos del chat

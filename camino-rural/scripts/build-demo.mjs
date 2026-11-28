@@ -29,6 +29,7 @@ export default {async fetch(request,env){
  if(path==='/api/address')return addressSearch(request,env);
  if(path==='/api/route')return roadRoute(request,env);
  if(path==='/api/vehicles')return vehicles(request,env);
+ if(path==='/api/vehicles/capacity')return vehicles(request,env,true);
  if(path==='/api/notices')return notices(request,env);
  if(path==='/api/history'||path==='/api/chat')return recordedChat(request,env,path);
  if(path==='/api/preview'||path==='/api/voz')return groq(request,env,path);

@@ -50,6 +50,12 @@ try{
   const registerBay=(bay,status)=>call('/api/vehicles',driver,{id:vehicleId,vehicle:{...truck,equipment:['posición vertical'],compartments:[bay]}},status);
   await registerBay({...compartment,lengthM:1},400);
   await registerBay({...compartment,lengthM:5,widthM:1,heightM:1},400);
+  await call('/api/vehicles',driver,{id:vehicleId,vehicle:{...truck,compartments:[compartment,{...compartment,name:'cabina'}]}});
+  // La cabina cerrada aporta cero espacio para pedidos y su equipaje reduce el límite global.
+  const previewCapacity={id:vehicleId,kg:35,loads:[{name:'caja',available:true,kg:5,volumeM3:.5},{name:'cabina',available:false,kg:20,volumeM3:1}]};
+  assert.deepEqual(await call('/api/vehicles/capacity',driver,previewCapacity),{free:{kg:35,volumeM3:1.5},maxKg:60,volumeM3:3});
+  await call('/api/vehicles/capacity',driver,{...previewCapacity,kg:36},400);
+  await call('/api/vehicles/capacity',neighbor,previewCapacity,404);
   await registerBay({...compartment,lengthM:1,widthM:.9,heightM:.8},200);
   await call('/api/notices',driver,trip);await call('/api/notices',neighbor,order);
   // El mismo encuentro se ve desde ambos perfiles y queda una sola vez al recargar.

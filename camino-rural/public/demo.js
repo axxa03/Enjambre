@@ -380,7 +380,7 @@ el('preview').onclick=async()=>{
     const raw=await ask('preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
     const data=JSON.parse(raw.replace(/^\s*```(?:json)?|```\s*$/g,''));
     if(data.missing){el('summary').textContent=data.missing;return;}
-    pending={...data,id:crypto.randomUUID()};el('discard-preview').hidden=false;
+    pending={...data,id:crypto.randomUUID()};
     // El modelo puede omitir datos aun cuando devuelve JSON bien formado.
     // Pedir una aclaración antes de presentar una ficha imposible de guardar.
     if(data.kind==='oferta'&&(!savedFleet.some(v=>v.id===data.vehicleId)||!Array.isArray(data.loads)||!Number.isFinite(data.minimumFee)))throw Error('Indicá el vehículo registrado, la carga por sector y el mínimo que querés recibir.');
@@ -392,13 +392,21 @@ el('preview').onclick=async()=>{
       el('summary').textContent=[v.name,v.brand,v.model,v.type,v.year,v.fuel,v.litersPer100Km+' L/100 km',v.maxKg+' kg',v.volumeM3+' m³',
         [v.lengthM,v.widthM,v.heightM].join(' × ')+' m',...v.compartments.map(c=>c.name+' ('+c.maxKg+' kg, '+c.volumeM3+' m³'+(c.lengthM!=null?', interior '+[c.lengthM,c.widthM,c.heightM].join(' × ')+' m':'')+')'),...v.restrictions,...(v.equipment??[]),...(v.excludedCargo??[]).map(c=>'Excluye '+c)].filter(Boolean).join(' · ');
       previewSummary=el('summary').textContent;savePreview();
-      el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
+      el('discard-preview').hidden=false;el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
     }
     el('publish').textContent='Publicar aviso';
-    el('summary').textContent='Borrador de '+data.kind+' · '+data.origin+' → '+data.destination+' · '+data.detail+' · '+data.kg+' kg · '+data.start.replace('T',' ')+' a '+data.end.replace('T',' ')+' (Argentina)';
+    el('summary').textContent='Borrador de '+data.kind+' · '+data.origin+' → '+data.destination+' · '+data.detail+' · '+data.kg+' kg'+(data.kind==='oferta'?' ofrecidos':'')+' · '+data.start.replace('T',' ')+' a '+data.end.replace('T',' ')+' (Argentina)';
     if(data.kind==='oferta'){
+      // El espacio libre depende también de la carga propia en los sectores
+      // cerrados. Usamos la misma validación del servidor que al publicar.
+      const response=await fetch('/api/vehicles/capacity',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:data.vehicleId,loads:data.loads,kg:data.kg})});
+      const capacity=await response.json();
+      if(!response.ok)throw Error(capacity.error||'No se pudo verificar la capacidad del vehículo.');
       const selected=savedFleet.find(v=>v.id===data.vehicleId)?.vehicle;
       el('summary').textContent+=' · '+(selected?[selected.brand,selected.model].join(' '):'Vehículo sin identificar')+' · Mínimo $'+data.minimumFee;
+      const measure=new Intl.NumberFormat('es-AR',{maximumSignificantDigits:12});
+      el('summary').textContent+=' · Capacidad del vehículo: '+measure.format(capacity.maxKg)+' kg y '+measure.format(capacity.volumeM3)+' m³';
+      el('summary').textContent+=' · Espacio disponible: '+measure.format(capacity.free.kg)+' kg y '+measure.format(capacity.free.volumeM3)+' m³';
       for(const c of data.loads||[])el('summary').textContent+=' · '+c.name+': '+c.kg+' kg y '+c.volumeM3+' m³ ocupados ('+(c.available?'habilitado':'cerrado')+')';
     }else{
       el('summary').textContent+=' · '+data.quantity+' unidad(es) de '+[data.lengthM,data.widthM,data.heightM].join(' × ')+' m';
@@ -415,7 +423,7 @@ el('preview').onclick=async()=>{
     for(const [key,value] of Object.entries(data.context??{}))if(contextLabels[key])el('summary').textContent+=' · '+contextLabels[key]+': '+value;
     prepareEndpoints(data);
     previewSummary=el('summary').textContent;savePreview();
-    el('publish').hidden=false;
+    el('discard-preview').hidden=false;el('publish').hidden=false;
   }catch(e){pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='No se pudo preparar el aviso. '+e.message;}
   finally{el('preview').disabled=false;}
 };
@@ -463,6 +471,42 @@ el('refresh').onclick();
 // Only the preview owner sees precise meeting places. Towns still drive corridor matching.
 let noticeMap;
 const locationPins={};
+const tripLocationHelp='Indicá desde dónde salís y cuál es tu destino personal.';
+let basePreviewLine,basePreviewRequest;
+
+async function refreshBasePreview(){
+  basePreviewRequest?.abort();
+  basePreviewLine?.remove();
+  basePreviewLine=null;
+  const draft=pending;
+  if(draft?.kind!=='oferta')return;
+  const {origin,destination}=draft.coordinates;
+  const status=el('locations-role');
+  if(!origin||!destination){status.textContent=tripLocationHelp;return;}
+  const roundTrip=el('return-to-start').checked;
+  const points=roundTrip?[origin,destination,origin]:[origin,destination];
+  const path=points.map(([lat,lon])=>lon+','+lat).join(';');
+  const controller=new AbortController();
+  basePreviewRequest=controller;
+  const current=()=>pending===draft&&!controller.signal.aborted;
+  status.textContent='Verificando el recorrido personal por caminos…';
+  try{
+    const response=await fetch('/api/route?points='+encodeURIComponent(path),{signal:controller.signal});
+    const {route}=await response.json();
+    if(!current())return;
+    if(!response.ok||!route)throw Error('Ruta no disponible');
+    if(noticeMap){
+      basePreviewLine=L.geoJSON(route.geometry,{style:{color:'var(--chart-5)',weight:5}}).addTo(noticeMap);
+      noticeMap.fitBounds(basePreviewLine.getBounds(),{padding:[24,24],maxZoom:16});
+    }
+    const km=(route.distance/1000).toLocaleString('es-AR',{maximumFractionDigits:1});
+    status.textContent='Ruta base '+(roundTrip?'(ida y vuelta)':'(ida)')+' · '+km+' km · '+Math.round(route.duration/60)+' min de manejo estimados.';
+  }catch{
+    // Los puntos se pueden guardar durante una caída. El servidor comprueba
+    // el recorrido por caminos antes de permitir una cotización.
+    if(current())status.textContent='El proveedor vial no pudo verificar la ruta base.';
+  }
+}
 function setNoticePoint(key,lat,lng){
   if(!pending?.coordinates)return;
   pending.coordinates[key]=[lat,lng];
@@ -484,6 +528,7 @@ function setNoticePoint(key,lat,lng){
   if(!input.value.trim()||/^-?[\d.]+, -?[\d.]+$/.test(input.value))input.value=lat.toFixed(6)+', '+lng.toFixed(6);
   input.oninput();
   el('location-status').textContent=label+' marcado.';
+  if(pending.kind==='oferta')void refreshBasePreview();
 }
 function prepareEndpoints(data){
   const panel=el('locations');
@@ -496,7 +541,7 @@ function prepareEndpoints(data){
   el('return-start').value=data.returnStart||'';
   function updateReturnTime(){el('return-time').hidden=!trip||!el('return-to-start').checked;}
   function reviewChanges(){el('confirm-points').checked=false;el('publish').disabled=true;savePreview();}
-  el('return-to-start').onchange=()=>{updateReturnTime();reviewChanges();};
+  el('return-to-start').onchange=()=>{updateReturnTime();reviewChanges();void refreshBasePreview();};
   el('return-start').oninput=reviewChanges;
   updateReturnTime();
   for(const [index,key] of ['origin','destination'].entries()){
@@ -579,7 +624,10 @@ function prepareEndpoints(data){
   el('confirmation-label').textContent=data.kind==='pedido'
     ?'Confirmo los lugares, que ya pedí el producto y que la carga es legal y segura para este vehículo. El viajante solo la transporta.'+(data.estimate?' También confirmo los máximos con margen de la vista previa.':'')
     :'Confirmo los lugares y que ya tenía previsto este viaje por un motivo propio.';
-  el('locations-role').textContent=data.kind==='pedido'?'Indicá dónde retirar el pedido y dónde entregarlo.':'Indicá desde dónde salís y cuál es tu destino personal.';
+  el('locations-role').textContent=data.kind==='pedido'?'Indicá dónde retirar el pedido y dónde entregarlo.':tripLocationHelp;
+  // Reemplazar la ficha retira el trazado previo. Cambiar los puntos o el
+  // regreso cancela la consulta anterior para que sólo aparezca el tramo actual.
+  void refreshBasePreview();
   el('confirm-points').checked=false;
   el('publish').disabled=true;
   for(const key of (trip?['origin','destination']:['origin','destination','home'])){

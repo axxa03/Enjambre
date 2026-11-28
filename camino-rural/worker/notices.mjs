@@ -3,7 +3,7 @@ import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoad
 import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
-import {remainingCapacity,positiveMeasure} from './vehicles.mjs';
+import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
 // Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
 function town(value){
   return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').replace(/^amstromg$/,'armstrong');
@@ -63,12 +63,10 @@ export async function notices(request,env){
     if(!existing.results.length){
       if(n.kind==='oferta'){
         if(typeof n.vehicleId!=='string'||!Number.isFinite(n.minimumFee)||n.minimumFee<0)return invalid('Seleccioná tu vehículo e indicá la remuneración mínima.');
-        const fleet=await env.DB.prepare('SELECT profile FROM vehicles WHERE owner=? AND id=?').bind(owner,n.vehicleId).all();
-        if(!fleet.results.length)return invalid('Registrá y seleccioná un vehículo de tu perfil.');
-        const vehicle=JSON.parse(fleet.results[0].profile);
+        const vehicle=await readOwnedVehicle(env.DB,owner,n.vehicleId);
+        if(!vehicle)return invalid('Registrá y seleccioná un vehículo de tu perfil.');
         let free;
-        try{free=remainingCapacity(vehicle,n.loads);}catch(error){return invalid(error.message);}
-        if(n.kg>free.kg||free.volumeM3<=0)return invalid('El espacio ofrecido supera la capacidad libre.');
+        try{free=offerCapacity(vehicle,n.loads,n.kg);}catch(error){return invalid(error.message);}
         const stops=[coordinates.origin,coordinates.destination];
         let returnStarts=null;
         if(n.returnToStart===true){

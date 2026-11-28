@@ -7,7 +7,7 @@ const originalFetch=globalThis.fetch;
 const primary='qwen/qwen3.8-27b', fallback='openai/gpt-oss-120b';
 const request=()=>new Request('https://demo/api/chat',{method:'POST',body:JSON.stringify([{role:'user',content:'Hola',model:'untrusted-ui-metadata'}])});
 const completion=(text,finish_reason='stop')=>Response.json({choices:[{message:{content:text},finish_reason}]});
-async function run(responses){
+async function run(responses,path='/api/chat'){
   const calls=[];
   globalThis.fetch=async(url,options)=>{
     // Workers throws before sending a request with redirect: 'error'.
@@ -15,7 +15,7 @@ async function run(responses){
     calls.push(JSON.parse(options.body));
     const next=responses.shift();if(next instanceof Error)throw next;return next;
   };
-  const response=await groq(request(),{GROQ_API_KEY:'test'},'/api/chat');
+  const response=await groq(request(),{GROQ_API_KEY:'test'},path);
   return {status:response.status,data:await response.json(),calls};
 }
 try{
@@ -24,6 +24,19 @@ try{
   assert.equal(result.calls[0].reasoning_effort,'high');
   assert.equal(result.calls[0].reasoning_format,'hidden');
   assert.equal(result.calls[0].messages.at(-1).model,undefined);
+  const rules=result.calls[0].messages[0].content;
+  assert.match(rules,/turno de 20 minutos.*acuerdo de ambas partes/);
+  assert.match(rules,/x2 dentro del corredor de 2 km.*x4 fuera/);
+  assert.match(rules,/entregar y retomar el recorrido cuesta x3/);
+  assert.match(rules,/urgencia de la demo es Normal/);
+  assert.doesNotMatch(rules,/siguen pendientes/);
+  const preview=await run([completion('{}')],'/api/preview');
+  const extraction=preview.calls[0].messages[0].content;
+  for(const prompt of [rules,extraction]){
+    assert.match(prompt,/salida y el destino personal del viajante/);
+    assert.match(prompt,/retiro y la entrega del objeto/);
+  }
+  assert.match(extraction,/restrictions:\[\],equipment:\[\],excludedCargo:\[\]/);
   for(const failure of [Response.redirect('https://other.example/',307),new Response('',{status:429}),new Response('',{status:503}),new Response('',{status:404}),completion(''),completion('incompleta','length'),new Error('timeout')]){
     result=await run([failure,completion('Respuesta de respaldo')]);
     assert.equal(result.status,200);assert.equal(result.data.model,fallback);

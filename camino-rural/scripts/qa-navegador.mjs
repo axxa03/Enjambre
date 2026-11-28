@@ -135,11 +135,22 @@ try{
       assert.equal(await page.locator('#publish').isDisabled(),true);
     }
     if(prompt==='Ofrecer viaje'){
+      const summary=await page.locator('#summary').innerText();
+      assert.match(summary,/Capacidad del vehículo: 60 kg y 3 m³/);
+      assert.match(summary,/Espacio disponible: 60 kg y 3 m³/);
+      await page.locator('#locations-role').filter({hasText:/Ruta base \(ida\)/}).waitFor();
+      assert.equal(await page.locator('#notice-map .leaflet-overlay-pane path').count(),1);
+      const outbound=points.map(([lat,lon])=>lon+','+lat).join(';');
+      const returnPath=outbound+';'+points[0][1]+','+points[0][0];
+      const routeRequest=page.waitForRequest(request=>new URL(request.url()).searchParams.get('points')===returnPath);
       await page.locator('#return-to-start').check();
+      await routeRequest;
+      await page.locator('#locations-role').filter({hasText:/Ruta base \(ida y vuelta\)/}).waitFor();
       await page.locator('#return-start').fill('2099-01-10T11:00');
       await page.reload();
       assert.ok(await page.locator('#return-to-start').isChecked());
       assert.equal(await page.locator('#return-start').inputValue(),'2099-01-10T11:00');
+      await page.locator('#locations-role').filter({hasText:/Ruta base \(ida y vuelta\)/}).waitFor();
     }
     const post=page.waitForRequest(request=>request.method()==='POST'&&request.url()===base+'/api/notices');
     await page.locator('#confirm-points').check();await page.locator('#publish').click();

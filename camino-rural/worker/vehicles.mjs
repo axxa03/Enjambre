@@ -47,14 +47,35 @@ export function remainingCapacity(vehicle,loads){
   return {kg:Math.min(openKg,vehicle.maxKg-usedKg),volumeM3:Math.min(openVolume,vehicle.volumeM3-usedVolume)};
 }
 
-export async function vehicles(request,env){
+export async function readOwnedVehicle(db,owner,id){
+  const {results}=await db.prepare('SELECT profile FROM vehicles WHERE owner=? AND id=?').bind(owner,id).all();
+  return results.length?JSON.parse(results[0].profile):null;
+}
+
+// Vista previa y publicación comparten la regla. Publicar vuelve a leer la
+// ficha porque se puede editar desde otra pestaña después de abrir el borrador.
+export function offerCapacity(vehicle,loads,kg){
+  const free=remainingCapacity(vehicle,loads);
+  if(!positiveMeasure(kg)||kg>free.kg||free.volumeM3<=0)throw Error('El espacio ofrecido supera la capacidad libre.');
+  return free;
+}
+
+export async function vehicles(request,env,capacityOnly=false){
   const owner=request.headers.get('X-Notebook');
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner||''))return fleetError('Falta el perfil del navegador.',401);
+  if(capacityOnly&&request.method!=='POST')return fleetError('Método no admitido.',405);
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS vehicles(owner TEXT NOT NULL,id TEXT NOT NULL,profile TEXT NOT NULL,PRIMARY KEY(owner,id))').bind().run();
   if(request.method==='POST'){
     let input;
     try{input=await request.json();}catch{return fleetError('Ficha inválida.');}
     if(!input||typeof input.id!=='string'||!/^[a-f0-9-]{36}$/.test(input.id))return fleetError('Identificador de vehículo inválido.');
+    if(capacityOnly){
+      const vehicle=await readOwnedVehicle(env.DB,owner,input.id);
+      if(!vehicle)return fleetError('Registrá y seleccioná un vehículo de tu perfil.',404);
+      let free;
+      try{free=offerCapacity(vehicle,input.loads,input.kg);}catch(error){return fleetError(error.message);}
+      return Response.json({free,maxKg:vehicle.maxKg,volumeM3:vehicle.volumeM3},{headers:{'Cache-Control':'no-store'}});
+    }
     const issue=validateVehicle(input.vehicle);
     if(issue)return fleetError(issue);
     await env.DB.prepare('INSERT INTO vehicles VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET profile=excluded.profile').bind(owner,input.id,JSON.stringify(input.vehicle)).run();
