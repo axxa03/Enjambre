@@ -12,7 +12,8 @@ const el=id=>{
 const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
 const queue=[];
 const notice={kind:'pedido',cargo:{safety:'ordinaria',category:'general',needs:[]},detail:'Caja',origin:'A',destination:'B',kg:2,quantity:1,lengthM:.3,widthM:.2,heightM:.15,start:'2099-01-01T08:00',end:'2099-01-01T09:00'};
-const ctx={crypto,localStorage:storage,sessionStorage:storage,window:{},document:{getElementById:el,createElement:()=>el(crypto.randomUUID())},
+const ctx={crypto,localStorage:storage,sessionStorage:storage,window:{},setInterval(){},
+  document:{getElementById:el,createElement:()=>el(crypto.randomUUID()),addEventListener(){}},
   navigator:{geolocation:{getCurrentPosition:success=>queue.push(success)}},
   fetch:async(url,options={})=>{
     if(url==='/api/preview')return Response.json({text:JSON.stringify(notice)});

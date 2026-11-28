@@ -12,7 +12,8 @@ class Recorder {
   stop(){this.state='inactive'; this.finished=this.onstop();}
 }
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
-  sessionStorage:{getItem:()=>null,setItem(){}},localStorage:{getItem:()=>null,setItem(){}},crypto,window:{},document:{getElementById:element},MediaRecorder:Recorder,Blob,FormData,
+  sessionStorage:{getItem:()=>null,setItem(){}},localStorage:{getItem:()=>null,setItem(){}},crypto,window:{},
+  document:{getElementById:element,addEventListener(){}},setInterval(){},MediaRecorder:Recorder,Blob,FormData,
   navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[]})}},
   // Reloj simulado: verifica minutos de grabación sin esperar tiempo real.
   setTimeout:(callback,delay)=>(timer={callback,at:elapsed+delay}),clearTimeout:()=>{timer=null;}, fetch:()=>new Promise(resolve=>{finishRequest=resolve;})

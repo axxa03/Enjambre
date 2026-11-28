@@ -88,6 +88,7 @@ try{
     });
     await context.route('https://**',route=>route.fulfill({contentType:'image/png',body:pixel}));
     const page=await context.newPage();page.setDefaultTimeout(6000);
+    if(width===1100)await page.clock.install();
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(base);
     assert.equal(await page.evaluate(()=>typeof window.L?.map),'function','Chrome debe cargar Leaflet para verificar los mapas');
@@ -238,7 +239,20 @@ try{
         coordinates:{origin:[-32.02,-61.01],destination:[-32.05,-61.02]}})}),env);
     assert.equal(response.status,200,await response.text());
   }
-  // El viaje todavía está en borrador. La confirmación de puntos dispara
+  // Los perfiles son independientes. La persona que viaja recibe los
+  // avisos posteriores a su publicación sin enviar otro mensaje.
+  await driver.bringToFront();
+  const draft=driver.locator('#draft');
+  await draft.fill('Mensaje sin enviar durante la búsqueda automática');
+  await driver.clock.fastForward(31000);
+  await driver.locator('#chat-discoveries').getByText(/Encontré \d+ pedidos compatibles/).waitFor();
+  await driver.locator('#chat-matches').getByText(/Viaje QA corregido/).first().waitFor();
+  assert.equal(await draft.inputValue(),'Mensaje sin enviar durante la búsqueda automática');
+  await draft.fill('');
+  await driver.reload();
+  await driver.locator('#chat-matches').getByText(/Viaje QA corregido/).first().waitFor();
+  assert.equal(await driver.locator('#chat-discoveries').textContent(),'');
+  // La confirmación de puntos de un viaje en borrador dispara
   // por sí sola la consulta vial y de capacidad sobre el pedido publicado.
   await preview(driver,'Ofrecer viaje');
   for(const [key,latitude] of [['origin',-32],['destination',-32.1]]){

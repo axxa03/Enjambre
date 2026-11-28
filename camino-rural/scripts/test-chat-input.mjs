@@ -10,7 +10,8 @@ const element=id=>elements[id]??=makeElement();
 let resolveChat, calls=0;
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
   sessionStorage:{getItem:()=>null,setItem(){}},localStorage:{getItem:()=>null,setItem(){}},
-  crypto,window:{},document:{getElementById:element,createElement:makeElement},
+  crypto,window:{},setInterval(){},
+  document:{getElementById:element,createElement:makeElement,addEventListener(){}},
   fetch:async url=>{
     if(url==='/api/history')return {ok:true,json:async()=>({messages:[]})};
     if(url==='/api/notices')return {ok:true,json:async()=>({mine:[],matches:[]})};

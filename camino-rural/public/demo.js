@@ -254,6 +254,7 @@ el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
 
 const previewKey='camino.preview.v1.'+conversation;
 const chatMatchKey='camino.match.'+conversation;
+const discoveryKey='camino.discoveries.'+conversation;
 el('new-chat').onclick=()=>{
   activeChatMatches=null;
   el('chat-matches').replaceChildren();
@@ -264,6 +265,7 @@ el('new-chat').onclick=()=>{
   localStorage.removeItem(draftKey);
   localStorage.removeItem(previewKey);
   localStorage.removeItem(chatMatchKey);
+  localStorage.removeItem(discoveryKey);
   sessionStorage.setItem('camino.chat',next);
   localStorage.setItem('camino.chat',next);
   window.location.reload();
@@ -326,85 +328,173 @@ function restorePreview(){
 // cotizaciones se vuelven a leer del servidor para reflejar su estado actual.
 let activeChatMatches=null;
 try{activeChatMatches=JSON.parse(localStorage.getItem(chatMatchKey));}catch{/* Se puede consultar de nuevo. */}
-async function loadBoard(notice,chatFilter=activeChatMatches){
+const noticeRows=new Map();
+let automaticNoticeIds=new Set(),visibleMatchKeys=new Set(),boardRevision=0,boardLoading=false,watching=false;
+let hasOpenNotices=false;
+try{
+  const snapshot=JSON.parse(localStorage.getItem(discoveryKey));
+  automaticNoticeIds=new Set(snapshot?.notices??[]);
+  visibleMatchKeys=new Set(snapshot?.matches??[]);
+}catch{/* Una sesión nueva puede descubrir las coincidencias vigentes. */}
+const matchKey=match=>match.mine+':'+match.id;
+
+function rememberMatches(){
+  try{localStorage.setItem(discoveryKey,JSON.stringify({notices:[...automaticNoticeIds],matches:[...visibleMatchKeys]}));}
+  catch{/* La deduplicación sigue activa durante esta sesión. */}
+}
+
+function inChat(own,filter=activeChatMatches){
+  return automaticNoticeIds.has(own.id)||Boolean(filter&&(!filter.id||own.id===filter.id)&&(!filter.kind||own.kind===filter.kind));
+}
+
+function announceMatches(matches){
+  if(!matches.length)return;
+  const orders=matches.filter(match=>match.kind==='pedido').length,offers=matches.length-orders;
+  const labels=[];
+  if(orders)labels.push(orders===1?'1 pedido compatible':orders+' pedidos compatibles');
+  if(offers)labels.push(offers===1?'1 oferta compatible':offers+' ofertas compatibles');
+  setNotice('chat-discoveries','Nuevas coincidencias preliminares. Encontré '+labels.join(' y ')+'.','info');
+}
+
+function renderNotice(own,matches,inChat){
+  const row=document.createElement('article');row.className='notice-row';
+  const title=document.createElement('h3'),status=document.createElement('span'),description=document.createElement('p');
+  title.className='record-title';title.textContent=own.kind+' · '+own.origin+' → '+own.destination;
+  status.className='badge';status.dataset.status=own.displayState;status.textContent=own.displayState;
+  title.append(status);description.textContent=own.detail;row.append(title,description);
+  if(own.endpoints){
+    const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
+    description.append(' · '+labels[0]+': '+own.endpoints[0]+' · '+labels[1]+': '+own.endpoints[1]);
+    if(own.roundTrip)description.append(' · Vuelve a la salida');
+  }
+  if(own.neighborHome)description.append(' · Tu ubicación de referencia: '+(own.neighborHome.reference||own.neighborHome.point.join(', ')));
+  if(window.L&&own.points?.every(Boolean)){
+    const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
+    title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
+    canvas.className='inline-map';canvas.style.height='240px';details.append(title,canvas);row.append(details);
+    let map;
+    details.ontoggle=()=>{
+      if(!details.open)return;
+      if(map){map.invalidateSize();return;}
+      map=L.map(canvas);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+      const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
+      own.points.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(labels[i]));
+      let bounds=L.latLngBounds(own.points);
+      if(own.geometry){
+        const route=window.logisticsOperations.baseCorridor(map,own.geometry,own.corridorRadiusKm);
+        details.append('Franja verde: '+own.corridorRadiusKm+' km alrededor del recorrido previsto.');
+        bounds=route.getBounds();
+      }else if(own.kind==='oferta'){details.append('El proveedor aún no verificó el camino entre estos puntos.');}
+      map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
+    };
+  }
+  window.logisticsOperations?.manageControl(row,own,()=>loadBoard(),{combine:Boolean(inChat)});
+  if(own.kind==='oferta'&&own.points?.every(Boolean))window.logisticsOperations?.planControl(row,own.id);
+  const group=document.createElement('div'),candidates=[];
+  for(const match of matches){
+    const info=document.createElement('div');info.className='match-row';
+    const localTime=t=>new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+    info.textContent='Coincidencia posible · '+match.kind+' · '+match.kg+' kg · '+(match.alias?match.alias+' · ':'')+localTime(match.starts)+' a '+localTime(match.ends);
+    if(match.jurisdictionMatches)info.append(' · Coincide la jurisdicción en '+match.jurisdictionMatches+' de los dos extremos');
+    if(match.corridorKm!=null)info.append(' · Retiro y entrega próximos a la ruta base');
+    const candidate=window.logisticsOperations?.offer(info,own,match);
+    if(candidate)candidates.push(candidate);
+    group.append(info);
+  }
+  const ranked=window.logisticsOperations?.compareOffers(row,group,candidates,{automatic:Boolean(inChat)});
+  if(matches.length)row.append(group);
+  if(!matches.length&&own.displayState==='buscando pedidos')description.append(' · Sin coincidencias por ahora.');
+  // Las cotizaciones y propuestas del chat usan los mismos controles y las
+  // mismas comprobaciones de disponibilidad que el tablero.
+  const destination=el(inChat?'chat-matches':'list');
+  const previous=noticeRows.get(own.id);
+  if(previous?.parentElement===destination)previous.replaceWith(row);
+  else{previous?.remove();destination.append(row);}
+  noticeRows.set(own.id,row);
+  // Los cambios de otros usuarios esperan si esta ficha tiene una edición
+  // local. La siguiente operación explícita vuelve a leerla del servidor.
+  row.addEventListener('input',()=>{row.dataset.edited='true';});
+  if(inChat&&own.kind==='oferta'&&['publicado','preparado'].includes(own.phase)&&own.starts>Date.now())
+    offerSearchControl(row,own,{published:true});
+  if(ranked)return;
+  // Se verifican los candidatos uno a uno para mostrar el precio o el
+  // motivo de indisponibilidad sin bloquear la publicación del aviso.
+  void (async()=>{
+    for(const candidate of candidates){
+      if(!row.isConnected)return;
+      try{await candidate.consult();}catch(error){candidate.parent.lastElementChild.append(document.createTextNode(error.message));}
+    }
+  })();
+}
+
+async function readBoard(notice){
+  const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
+    body:notice?JSON.stringify(notice):undefined,cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error);
+  return data;
+}
+
+async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
+  const revision=++boardRevision;
+  boardLoading=true;
   activeChatMatches=chatFilter;
   if(chatFilter){try{localStorage.setItem(chatMatchKey,JSON.stringify(chatFilter));}catch{/* La búsqueda sigue disponible en esta sesión. */}}
-  const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:notice?JSON.stringify(notice):undefined});
-  const data=await response.json();if(!response.ok)throw Error(data.error);
-  if(data.vehicles)savedFleet=data.vehicles;
-  // Ignorar una actualización tardía si la persona cambió de consulta.
-  if(chatFilter!==activeChatMatches)return;
-  const chatResults=chatFilter&&el('chat-matches');
-  if(chatResults)chatResults.replaceChildren();
-  const list=el('list');list.replaceChildren();
-  for(const own of data.mine){
-    const row=document.createElement('article');row.className='notice-row';
-    const matches=data.matches.filter(match=>match.mine===own.id);
-    const title=document.createElement('h3'),status=document.createElement('span'),description=document.createElement('p');
-    title.className='record-title';title.textContent=own.kind+' · '+own.origin+' → '+own.destination;
-    status.className='badge';status.dataset.status=own.displayState;status.textContent=own.displayState;
-    title.append(status);description.textContent=own.detail;row.append(title,description);
-    if(own.endpoints){
-      const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
-      description.append(' · '+labels[0]+': '+own.endpoints[0]+' · '+labels[1]+': '+own.endpoints[1]);
-      if(own.roundTrip)description.append(' · Vuelve a la salida');
+  try{
+    const data=await readBoard(notice);
+    if(revision!==boardRevision)return;
+    if(data.vehicles)savedFleet=data.vehicles;
+    rememberOpenNotices(data.mine);
+    if(resume){
+      const newcomers=data.matches.filter(match=>!visibleMatchKeys.has(matchKey(match)));
+      for(const match of newcomers)automaticNoticeIds.add(match.mine);
+      announceMatches(newcomers);
     }
-    if(own.neighborHome)description.append(' · Tu ubicación de referencia: '+(own.neighborHome.reference||own.neighborHome.point.join(', ')));
-    if(window.L&&own.points?.every(Boolean)){
-      const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
-      title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
-      canvas.className='inline-map';canvas.style.height='240px';details.append(title,canvas);row.append(details);
-      let map;
-      details.ontoggle=()=>{
-        if(!details.open)return;
-        if(map){map.invalidateSize();return;}
-        map=L.map(canvas);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
-        const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
-        own.points.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(labels[i]));
-        let bounds=L.latLngBounds(own.points);
-        if(own.geometry){
-          const route=window.logisticsOperations.baseCorridor(map,own.geometry,own.corridorRadiusKm);
-          details.append('Franja verde: '+own.corridorRadiusKm+' km alrededor del recorrido previsto.');
-          bounds=route.getBounds();
-        }else if(own.kind==='oferta'){details.append('El proveedor aún no verificó el camino entre estos puntos.');}
-        map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
-      };
+    visibleMatchKeys=new Set(data.matches.map(matchKey));
+    rememberMatches();
+    noticeRows.clear();
+    el('chat-matches').replaceChildren();
+    const list=el('list');list.replaceChildren();
+    for(const own of data.mine)renderNotice(own,data.matches.filter(match=>match.mine===own.id),inChat(own,chatFilter));
+    if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
+    if(!data.mine.length)list.textContent='Todavía no publicaste avisos desde este navegador.';
+  }finally{if(revision===boardRevision)boardLoading=false;}
+}
+
+function rememberOpenNotices(notices){
+  const now=Date.now();
+  hasOpenNotices=notices.some(own=>(own.kind==='oferta'?own.starts:own.ends)>now&&['publicado','preparado'].includes(own.phase));
+}
+
+async function watchMatches(){
+  if(document.hidden||watching||boardLoading||!hasOpenNotices)return;
+  const revision=boardRevision;
+  watching=true;
+  try{
+    const data=await readBoard();
+    if(document.hidden||revision!==boardRevision)return;
+    rememberOpenNotices(data.mine);
+    const incoming=new Set(data.matches.map(matchKey)),changed=new Set();
+    for(const key of incoming)if(!visibleMatchKeys.has(key))changed.add(key.split(':')[0]);
+    for(const key of visibleMatchKeys)if(!incoming.has(key))changed.add(key.split(':')[0]);
+    const newcomers=[];
+    for(const own of data.mine){
+      if(!changed.has(own.id))continue;
+      const previous=noticeRows.get(own.id);
+      const focused=document.activeElement;
+      if(previous?.dataset.edited||(previous?.contains(focused)&&focused.matches('input,textarea,select')))continue;
+      const matches=data.matches.filter(match=>match.mine===own.id);
+      const added=matches.filter(match=>!visibleMatchKeys.has(matchKey(match)));
+      if(added.length){automaticNoticeIds.add(own.id);newcomers.push(...added);}
+      for(const key of visibleMatchKeys)if(key.startsWith(own.id+':'))visibleMatchKeys.delete(key);
+      for(const match of matches)visibleMatchKeys.add(matchKey(match));
+      renderNotice(own,matches,inChat(own));
     }
-    const inChat=chatResults&&(!chatFilter.id||own.id===chatFilter.id)&&(!chatFilter.kind||own.kind===chatFilter.kind);
-    window.logisticsOperations?.manageControl(row,own,()=>loadBoard(),{combine:Boolean(inChat)});
-    if(own.kind==='oferta'&&own.points?.every(Boolean))window.logisticsOperations?.planControl(row,own.id);
-    const group=document.createElement('div'),candidates=[];
-    for(const match of matches){
-      const info=document.createElement('div');info.className='match-row';
-      const localTime=t=>new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
-      info.textContent='Coincidencia posible · '+match.kind+' · '+match.kg+' kg · '+(match.alias?match.alias+' · ':'')+localTime(match.starts)+' a '+localTime(match.ends);
-      if(match.jurisdictionMatches)info.append(' · Coincide la jurisdicción en '+match.jurisdictionMatches+' de los dos extremos');
-      if(match.corridorKm!=null)info.append(' · Retiro y entrega próximos a la ruta base');
-      const candidate=window.logisticsOperations?.offer(info,own,match);
-      if(candidate)candidates.push(candidate);
-      group.append(info);
-    }
-    const ranked=window.logisticsOperations?.compareOffers(row,group,candidates,{automatic:Boolean(inChat)});
-    if(matches.length)row.append(group);
-    if(!matches.length&&own.displayState==='buscando pedidos')description.append(' · Sin coincidencias por ahora.');
-    // Las cotizaciones y propuestas del chat usan los mismos controles y las
-    // mismas comprobaciones de disponibilidad que el tablero.
-    (inChat?chatResults:list).append(row);
-    if(inChat&&own.kind==='oferta'&&['publicado','preparado'].includes(own.phase)&&own.starts>Date.now())
-      offerSearchControl(row,own,{published:true});
-    if(ranked)continue;
-    // Se verifican los candidatos uno a uno para mostrar el precio o el
-    // motivo de indisponibilidad sin bloquear la publicación del aviso.
-    void (async()=>{
-      for(const candidate of candidates){
-        if(!row.isConnected)return;
-        try{await candidate.consult();}catch(error){candidate.parent.lastElementChild.append(document.createTextNode(error.message));}
-      }
-    })();
-  }
-  if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
-  if(!data.mine.length)list.textContent='Todavía no publicaste avisos desde este navegador.';
+    if(changed.size)rememberMatches();
+    announceMatches(newcomers);
+  }catch{/* Una consulta en segundo plano fallida se reintenta en el próximo ciclo. */}
+  finally{watching=false;}
 }
 let savedFleet=[];
 async function fleetContext(messages){
@@ -516,7 +606,11 @@ el('publish').onclick=async()=>{
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
 el('refresh').onclick=()=>loadBoard().catch(e=>{el('list').textContent=e.message;});
-el('refresh').onclick();
+void loadBoard(undefined,activeChatMatches,{resume:true}).catch(e=>{el('list').textContent=e.message;});
+// La pestaña visible descubre cambios sin llamar al modelo. Las rutas y
+// cotizaciones se comprueban sólo para las fichas que cambiaron.
+setInterval(watchMatches,30000);
+document.addEventListener('visibilitychange',watchMatches);
 
 // Only the preview owner sees precise meeting places. Towns still drive corridor matching.
 let noticeMap;
