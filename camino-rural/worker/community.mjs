@@ -115,15 +115,28 @@ function communityReport(input,policy,now){
   return {data,expires:ongoing?Math.min(observed,now)+duration:now};
 }
 
+async function* communitySpatialViews(db,scope,[south,west,north,east],now){
+  // El rectángulo indexado es un preseleccionador. Paginamos con (fecha, id)
+  // para que los falsos positivos recientes no oculten cruces más antiguos.
+  let cursor=[];
+  while(true){
+    const rows=await communityRows(db,`SELECT * FROM community_reports
+      WHERE scope=? AND south<=? AND north>=? AND west<=? AND east>=?
+      AND (expires>? OR EXISTS(SELECT 1 FROM community_events e WHERE e.scope=? AND e.id=community_reports.id AND e.expires>?))
+      ${cursor.length?'AND (at,id)<(?,?)':''} ORDER BY at DESC,id DESC LIMIT 100`,
+      scope,north,south,east,west,now,scope,now,...cursor);
+    yield* await communityViews(db,scope,rows,now);
+    if(rows.length<100)return;
+    cursor=[rows.at(-1).at,rows.at(-1).id];
+  }
+}
+
 async function communityCandidates(db,scope,geometry,now){
   const [south,west,north,east]=communityBounds(geometry);
-  // El rectángulo indexado reduce candidatos. El filtro geométrico posterior
-  // compara segmentos, inclusive cuando se cruzan lejos de sus vértices.
   const margin=.006;
-  const rows=await communityRows(db,`SELECT * FROM community_reports WHERE scope=? AND south<=? AND north>=? AND west<=? AND east>=?
-    AND (expires>? OR EXISTS(SELECT 1 FROM community_events e WHERE e.scope=? AND e.id=community_reports.id AND e.expires>?)) ORDER BY at DESC LIMIT 100`,
-    scope,north+margin,south-margin,east+margin,west-margin,now,scope,now);
-  return communityViews(db,scope,rows,now);
+  const views=[];
+  for await(const view of communitySpatialViews(db,scope,[south-margin,west-margin,north+margin,east+margin],now))views.push(view);
+  return views;
 }
 
 function communityDuplicates(views,data){
@@ -199,9 +212,7 @@ async function communityNotifications(db,env,scope,actor,owner,now){
   for(const target of targets){
     const [south,west,north,east]=communityBounds(target.geometry);
     const lat=target.radius/110,lon=lat/Math.max(.15,Math.cos((north+south)*Math.PI/360));
-    const rows=await communityRows(db,`SELECT * FROM community_reports WHERE scope=? AND south<=? AND north>=? AND west<=? AND east>=?
-      AND (expires>? OR EXISTS(SELECT 1 FROM community_events e WHERE e.scope=? AND e.id=community_reports.id AND e.expires>?)) ORDER BY at DESC LIMIT 100`,scope,north+lat,south-lat,east+lon,west-lon,now,scope,now);
-    for(const view of await communityViews(db,scope,rows,now)){
+    for await(const view of communitySpatialViews(db,scope,[south-lat,west-lon,north+lat,east+lon],now)){
       const distanceKm=communityDistance(target.geometry,view.geometry);
       if(!communityActive(view)||view.expires<(target.starts??now)||view.observed>(target.ends??Infinity)||
         (target.operation&&view.severity==='Informativo')||distanceKm>target.radius)continue;
