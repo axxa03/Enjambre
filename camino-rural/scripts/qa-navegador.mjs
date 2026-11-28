@@ -231,9 +231,10 @@ try{
   await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.049,-61.019]]);
   // Los tres pedidos caben por separado. El de 45 kg impide cualquier
   // combinación que lo incluya con los otros dos en un viaje de 50 kg.
-  for(const kg of [15,45]){
+  // La última caja empieza más tarde y queda en la segunda página de búsqueda.
+  for(const kg of [15,45,46]){
     const response=await worker.fetch(new Request(base+'/api/notices',{method:'POST',headers:{'X-Notebook':crypto.randomUUID()},
-      body:JSON.stringify({...common,id:crypto.randomUUID(),alias:'Otro vecino QA',kind:'pedido',detail:'Caja adicional',
+      body:JSON.stringify({...common,start:kg===46?'2099-01-10T10:30':common.start,id:crypto.randomUUID(),alias:'Otro vecino QA',kind:'pedido',detail:'Caja adicional',
         quantity:1,kg,lengthM:.5,widthM:.4,heightM:.3,logisticsConfirmed:true,cargo:{safety:'ordinaria',category:'general',needs:[]},
         coordinates:{origin:[-32.02,-61.01],destination:[-32.05,-61.02]}})}),env);
     assert.equal(response.status,200,await response.text());
@@ -250,6 +251,7 @@ try{
   const draftOptions=driver.locator('#draft-offers');
   await draftOptions.getByText(/10 kg/).waitFor();
   await draftOptions.getByText(/45 kg/).waitFor();
+  await draftOptions.getByText(/46 kg/).waitFor();
   await draftOptions.getByText('Combinaciones verificadas').waitFor();
   assert.equal(await draftOptions.getByText(/^Pedidos \d+ \+ \d+ ·/).count(),1);
   await driver.locator('#discard-preview').click();
@@ -264,6 +266,10 @@ try{
   await neighbor.locator('#send').click();
   await neighbor.locator('#messages').getByText(/Encontré 1 coincidencia/).waitFor();
   await neighbor.locator('#chat-matches').getByText(/Responde el vecino antes de/).waitFor();
+  // El historial conserva el contexto y las coincidencias se vuelven a
+  // verificar en el chat tras recargar, antes de enviar la propuesta.
+  await neighbor.reload();
+  await neighbor.locator('#chat-matches').getByText(/Responde el vecino antes de/).waitFor();
   await neighbor.getByLabel('Plazo de respuesta (minutos)').fill('20');
   await neighbor.getByLabel('Mi propuesta de transporte ($, opcional)').fill('300');
   await click(neighbor,'Enviar contraoferta');
@@ -271,6 +277,7 @@ try{
   await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
   await driver.locator('#send').click();
   const liveEconomics=driver.locator('#chat-matches .trip-economics');
+  await driver.locator('#messages').getByText(/Estoy comprobando qué solicitudes/).waitFor();
   await liveEconomics.getByRole('table').waitFor();
   assert.equal(await liveEconomics.getByLabel('Ingreso proyectado (ARS)').inputValue(),'300');
   assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);

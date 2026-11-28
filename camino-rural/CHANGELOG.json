@@ -1,4 +1,5 @@
 [
+  {"version":"0.15.1","changes":["El chat continúa la búsqueda de coincidencias del borrador hasta terminar de revisar los candidatos sin pedir más páginas al usuario.","Al recargar una conversación, vuelve a consultar y mostrar los avisos y las coincidencias que se estaban viendo en el chat."]},
   {"version":"0.15.0","changes":["La aplicación agrega Visual claro y Visual oscuro con la paleta de AgroPool y permite volver a Estándar desde el encabezado. La preferencia visual se guarda en el navegador."]},
   {"version":"0.14.0","changes":["El chat propone combinaciones de pedidos compatibles dentro de cada página de búsqueda del borrador y compara la ruta conjunta y el ingreso estimado.","Los viajes publicados muestran automáticamente en el chat la combinación de solicitudes recibidas con su comparación de costos."]},
   {"version":"0.13.1","changes":["Al confirmar los puntos de un borrador, el chat consulta automáticamente viajes u órdenes compatibles. Los viajes sin publicar también se evalúan por corredor, capacidad, horarios, ruta y estimación de tarifa."]},

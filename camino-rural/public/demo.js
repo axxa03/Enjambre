@@ -253,6 +253,7 @@ el('draft').value=localStorage.getItem(draftKey)||'';
 el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
 
 const previewKey='camino.preview.v1.'+conversation;
+const chatMatchKey='camino.match.'+conversation;
 el('new-chat').onclick=()=>{
   activeChatMatches=null;
   el('chat-matches').replaceChildren();
@@ -262,6 +263,7 @@ el('new-chat').onclick=()=>{
   const next=crypto.randomUUID();
   localStorage.removeItem(draftKey);
   localStorage.removeItem(previewKey);
+  localStorage.removeItem(chatMatchKey);
   sessionStorage.setItem('camino.chat',next);
   localStorage.setItem('camino.chat',next);
   window.location.reload();
@@ -320,9 +322,13 @@ function restorePreview(){
   }
 }
 
+// La conversación conserva el criterio de búsqueda. Los avisos y las
+// cotizaciones se vuelven a leer del servidor para reflejar su estado actual.
 let activeChatMatches=null;
+try{activeChatMatches=JSON.parse(localStorage.getItem(chatMatchKey));}catch{/* Se puede consultar de nuevo. */}
 async function loadBoard(notice,chatFilter=activeChatMatches){
   activeChatMatches=chatFilter;
+  if(chatFilter){try{localStorage.setItem(chatMatchKey,JSON.stringify(chatFilter));}catch{/* La búsqueda sigue disponible en esta sesión. */}}
   const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:notice?JSON.stringify(notice):undefined});
   const data=await response.json();if(!response.ok)throw Error(data.error);
   if(data.vehicles)savedFleet=data.vehicles;
@@ -502,7 +508,7 @@ el('publish').onclick=async()=>{
     // Si la persona abrió otra vista previa durante el guardado, el resultado
     // pertenece a la ficha anterior y no debe borrar el borrador actual.
     if(pending!==draft)return;
-    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso publicado. Revisá las coincidencias en esta conversación o pedime que vuelva a buscar.','success');
+    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso publicado. Las coincidencias de este aviso aparecen en la conversación.','success');
   }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
@@ -524,14 +530,15 @@ function draftOfferControl(panel,draft){
   status.className='notice';status.setAttribute('aria-live','polite');
   section.append(button,status,results,groups);panel.append(section);
   const trip=draft.kind==='oferta';
-  let revision=0,offset=0,unverified=0,points=null;
+  let revision=0,offset=0,unverified=0,points=null,combinationUnverified=false;
   button.onclick=async()=>{
     if(button.disabled||section.hidden||pending!==draft)return;
     const current=revision;
     // Si falló el proveedor en alguna página, un recorrido nuevo vuelve a
     // verificar todos los candidatos y evita duplicar las filas anteriores.
-    if(offset===null){offset=0;unverified=0;results.replaceChildren();groups.replaceChildren();}
+    if(offset===null){offset=0;unverified=0;combinationUnverified=false;results.replaceChildren();groups.replaceChildren();}
     button.disabled=true;
+    button.hidden=true;
     status.dataset.state='loading';status.textContent=trip?'Verificando pedidos compatibles…':'Verificando viajes compatibles…';
     // Solo viajan los puntos del traslado. El alias y el domicilio opcional
     // del vecino se completan aparte y no intervienen en la cotización.
@@ -546,51 +553,55 @@ function draftOfferControl(panel,draft){
       Object.assign(input,{quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared});
     }
     try{
-      const response=await fetch('/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
-        body:JSON.stringify({offset,draft:input})});
-      const data=await response.json();
-      if(current!==revision||pending!==draft)return;
-      if(!response.ok)throw Error(data.error);
-      const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
-      const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
-      const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
-      const firstIndex=results.children.length;
-      for(const offer of data.offers){
-        const option=document.createElement('li');
-        option.textContent=offer.origin+' → '+offer.destination+(trip?' · '+offer.kg+' kg · Disponible desde ':' · Salida ')+dateTime.format(offer.starts)+
-          ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
-          (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
-        results.append(option);
-      }
-      if(data.combinations?.length){
-        const list=document.createElement('ul'),heading=document.createElement('h4');
-        heading.textContent='Combinaciones verificadas';
-        for(const combination of data.combinations){
-          const item=document.createElement('li');
-          item.textContent='Pedidos '+combination.indexes.map(index=>firstIndex+index).join(' + ')+
-            ' · '+(combination.income===null?'Tarifa pendiente':money.format(combination.income)+' estimados')+
-            (combination.reaches===null?'':combination.reaches?' · Alcanza tu mínimo':' · Por debajo de tu mínimo')+
-            ' · '+distance.format(combination.originalKm)+' km sin pedidos, '+distance.format(combination.modifiedKm)+' km con pedidos';
-          list.append(item);
+      // La paginación limita el trabajo de cada petición vial. El chat
+      // consume las páginas de a una para que el usuario no tenga que pedirlas.
+      do{
+        const response=await fetch('/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
+          body:JSON.stringify({offset,draft:input})});
+        const data=await response.json();
+        if(current!==revision||pending!==draft)return;
+        if(!response.ok)throw Error(data.error);
+        const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
+        const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
+        const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
+        const firstIndex=results.children.length;
+        for(const offer of data.offers){
+          const option=document.createElement('li');
+          option.textContent=offer.origin+' → '+offer.destination+(trip?' · '+offer.kg+' kg · Disponible desde ':' · Salida ')+dateTime.format(offer.starts)+
+            ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
+            (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
+          results.append(option);
         }
-        groups.append(heading,list);
-      }
-      if(data.combinationUnverified){
-        const warning=document.createElement('p');
-        warning.textContent='Algunas combinaciones quedaron sin verificar.';
-        groups.append(warning);
-      }
-      offset=data.nextOffset;
-      unverified+=data.unverified;
-      status.dataset.state=unverified?'warning':'info';
+        if(data.combinations?.length){
+          const list=document.createElement('ul'),heading=document.createElement('h4');
+          heading.textContent='Combinaciones verificadas';
+          for(const combination of data.combinations){
+            const item=document.createElement('li');
+            item.textContent='Pedidos '+combination.indexes.map(index=>firstIndex+index).join(' + ')+
+              ' · '+(combination.income===null?'Tarifa pendiente':money.format(combination.income)+' estimados')+
+              (combination.reaches===null?'':combination.reaches?' · Alcanza tu mínimo':' · Por debajo de tu mínimo')+
+              ' · '+distance.format(combination.originalKm)+' km sin pedidos, '+distance.format(combination.modifiedKm)+' km con pedidos';
+            list.append(item);
+          }
+          groups.append(heading,list);
+        }
+        offset=data.nextOffset;
+        unverified+=data.unverified;
+        combinationUnverified ||= data.combinationUnverified===true;
+      }while(offset!==null);
+      status.dataset.state=unverified||combinationUnverified?'warning':'info';
       const candidates=trip?'pedidos':'viajes';
       status.textContent=(results.children.length?(trip?'Estimaciones. Publicá el viaje para quedar disponible para esos pedidos.':'Estimaciones. Publicá el pedido para elegir una oferta.'):
-        offset===null?'Sin '+candidates+' verificados por ahora.':'Hay más '+candidates+' para consultar.')+
-        (unverified?' No se pudieron verificar '+unverified+' '+candidates+'.':'');
-      button.hidden=offset===null&&!unverified;
-      button.textContent=offset===null?'Reintentar búsqueda':'Consultar más '+candidates;
+        'Sin '+candidates+' verificados por ahora.')+
+        (unverified?' No se pudieron verificar '+unverified+' '+candidates+'.':'')+
+        (combinationUnverified?' Algunas combinaciones quedaron sin verificar.':'');
+      button.hidden=!unverified&&!combinationUnverified;
+      button.textContent='Reintentar búsqueda';
     }catch(error){
-      if(current===revision&&pending===draft){status.dataset.state='error';status.textContent=error.message;}
+      if(current===revision&&pending===draft){
+        status.dataset.state='error';status.textContent=error.message;
+        button.hidden=false;button.textContent='Reintentar búsqueda';
+      }
     }
     finally{if(current===revision&&pending===draft)button.disabled=false;}
   };
@@ -606,6 +617,7 @@ function draftOfferControl(panel,draft){
     revision++;
     offset=0;
     unverified=0;
+    combinationUnverified=false;
     results.replaceChildren();
     groups.replaceChildren();
     status.textContent='';
