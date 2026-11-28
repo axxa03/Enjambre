@@ -30,11 +30,16 @@ globalThis.fetch=async(uri,opts)=>{
     return Response.json({text:'una caja'});
   }
   if(url.hostname==='ia.invalid'){
-    const messages=JSON.parse(opts.body).messages, prompt=messages.at(-1).content;
+    const messages=JSON.parse(opts.body).messages, prompt=messages.findLast(message=>message.role==='user').content;
     if(prompt==='Viaje de prueba a Los Aromos'||prompt==='Pedido nuevo de El Molino'){
       if(prompt==='Pedido nuevo de El Molino')assert.equal(messages.length,2,'El chat nuevo debe enviar solo el prompt y el mensaje nuevo');
       return Response.json({choices:[{message:{content:'Recibido: '+prompt},finish_reason:'stop'}]});
     }
+    const review=messages[0].content.includes('devolvé solo {"action":"review"}');
+    if(review&&['Guardar camioneta','Ofrecer viaje','Enviar caja'].includes(prompt))
+      return Response.json({choices:[{message:{content:'{"action":"review"}'},finish_reason:'stop'}]});
+    if(review&&prompt==='Buscá coincidencias para mis pedidos')
+      return Response.json({choices:[{message:{content:'{"action":"matches","kind":"pedido"}'},finish_reason:'stop'}]});
     let data;
     if(prompt==='Guardar camioneta')data={kind:'vehiculo',vehicle};
     else if(prompt==='Ofrecer viaje'){
@@ -152,7 +157,7 @@ try{
   await neighbor.getByText('Revisá el texto y presioná Enviar.').waitFor();
   assert.equal(await neighbor.locator('#draft').inputValue(),'Quiero enviar una caja');
   async function preview(page,prompt){
-    await page.locator('#draft').fill(prompt);await page.locator('#preview').click();
+    await page.locator('#draft').fill(prompt);await page.locator('#send').click();
     await page.locator('#publish').waitFor();
   }
   await preview(driver,'Guardar camioneta');await driver.locator('#publish').click();
@@ -205,7 +210,7 @@ try{
     }
     const post=page.waitForRequest(request=>request.method()==='POST'&&request.url()===base+'/api/notices');
     await page.locator('#confirm-points').check();await page.locator('#publish').click();
-    await page.getByText(/Aviso guardado/).waitFor();
+    await page.getByText(/Aviso publicado/).waitFor();
     const payload=(await post).postDataJSON();
     if(prompt==='Enviar caja')assert.deepEqual(payload.coordinates,{origin:points[0],destination:[-32.05,-61.02]});
   }
@@ -216,19 +221,34 @@ try{
   await driver.getByLabel('Descripción',{exact:true}).fill('Viaje QA corregido');
   await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).fill('2099-01-10T11:15');
   await click(driver,'Guardar cambios');
-  await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
+  await driver.locator('#list, #chat-matches').getByText(/Viaje QA corregido/).first().waitFor();
   await driver.reload();
-  await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
+  await driver.locator('#list, #chat-matches').getByText(/Viaje QA corregido/).first().waitFor();
   await driver.getByText(/Gestionar aviso · publicado/).click();
   assert.equal(await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).inputValue(),'2099-01-10T11:15');
   await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.049,-61.019]]);
+  // El viaje todavía está en borrador. La confirmación de puntos dispara
+  // por sí sola la consulta vial y de capacidad sobre el pedido publicado.
+  await preview(driver,'Ofrecer viaje');
+  for(const [key,latitude] of [['origin',-32],['destination',-32.1]]){
+    await driver.context().setGeolocation({latitude,longitude:-61});
+    await driver.locator('#gps-'+key).click();
+    await driver.waitForFunction(({key,latitude})=>document.getElementById('point-'+key).value.includes(String(latitude)),{key,latitude});
+  }
+  await driver.locator('#confirm-points').check();
+  await driver.locator('#draft-offers li').getByText(/10 kg/).waitFor();
+  await driver.locator('#discard-preview').click();
+
   await neighbor.reload();
   assert.ok(await neighbor.locator('#publish').isHidden());
   await preview(neighbor,'Enviar caja');
   await neighbor.locator('#discard-preview').click();
   await neighbor.reload();
   assert.ok(await neighbor.locator('#publish').isHidden());
-  await neighbor.getByText(/Responde el vecino antes de/).waitFor();
+  await neighbor.locator('#draft').fill('Buscá coincidencias para mis pedidos');
+  await neighbor.locator('#send').click();
+  await neighbor.locator('#messages').getByText(/Encontré 1 coincidencia/).waitFor();
+  await neighbor.locator('#chat-matches').getByText(/Responde el vecino antes de/).waitFor();
   await neighbor.getByLabel('Plazo de respuesta (minutos)').fill('20');
   await neighbor.getByLabel('Mi propuesta de transporte ($, opcional)').fill('300');
   await click(neighbor,'Enviar contraoferta');
@@ -236,7 +256,7 @@ try{
   await driver.locator('#refresh').click();
   await driver.getByText(/Gestionar aviso · publicado/).click();
   await click(driver,'Combinar solicitudes y comparar costos');
-  const liveEconomics=driver.locator('#list .trip-economics');
+  const liveEconomics=driver.locator('#list .trip-economics, #chat-matches .trip-economics');
   await liveEconomics.getByRole('table').waitFor();
   assert.equal(await liveEconomics.getByLabel('Ingreso proyectado (ARS)').inputValue(),'300');
   assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);
@@ -246,7 +266,7 @@ try{
   await click(driver,'Confirmar traslado');
   await driver.locator('#operations h3').filter({hasText:'confirmado'}).waitFor();
   const tripPlanRequest=driver.waitForResponse(response=>response.url().startsWith(base+'/api/trip-plan?'));
-  await driver.locator('#list').getByRole('button',{name:'Ver ruta y horarios actuales'}).click();
+  await driver.locator('#list, #chat-matches').getByRole('button',{name:'Ver ruta y horarios actuales'}).click();
   const tripPlanResponse=await tripPlanRequest;
   const tripPlan=await tripPlanResponse.json();
   assert.ok(tripPlanResponse.ok()&&tripPlan.geometry,JSON.stringify(tripPlan));

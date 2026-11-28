@@ -37,17 +37,71 @@ function orderCapacity(n,policy,estimateConfirmed){
     lengthM:measures.lengthM,widthM:measures.widthM,heightM:measures.heightM,urgency:'Normal'}};
 }
 
+// La ficha y la publicación construyen la misma capacidad y salida de regreso.
+async function prepareTrip(env,owner,draft,starts,ends){
+  if(typeof draft.vehicleId!=='string'||!Number.isFinite(draft.minimumFee)||draft.minimumFee<0)
+    throw Error('Seleccioná tu vehículo e indicá la remuneración mínima.');
+  const vehicle=await readOwnedVehicle(env.DB,owner,draft.vehicleId);
+  if(!vehicle)throw Error('Registrá y seleccioná un vehículo de tu perfil.');
+  const free=offerCapacity(vehicle,draft.loads,draft.kg);
+  const {origin,destination}=draft.coordinates;
+  const stops=[origin,destination];
+  let returnStarts=null;
+  if(draft.returnToStart===true){
+    returnStarts=argentinaInstant(draft.returnStart);
+    if(!(starts<returnStarts&&returnStarts<ends))throw Error('Indicá la salida de regreso dentro del horario del viaje.');
+    stops.push(origin);
+  }
+  const points=stops.map(([lat,lon])=>lon+','+lat).join(';');
+  const response=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
+  const route=response.ok?(await response.json()).route:null;
+  return {volume:free.volumeM3,details:{returnStarts,baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,
+    vehicle,vehicleId:draft.vehicleId,loads:draft.loads,minimumFee:draft.minimumFee,returnToStart:draft.returnToStart===true}};
+}
+
+async function draftTripOrders(env,owner,draft,starts,ends,offset,policy){
+  let capacity;
+  try{capacity=await prepareTrip(env,owner,draft,starts,ends);}catch(error){return invalid(error.message);}
+  const trip={...capacity.details,id:crypto.randomUUID(),kind:'oferta',owner,starts,ends,kg:draft.kg,volume:capacity.volume,
+    tripStart:draft.coordinates.origin,personalDestination:draft.coordinates.destination};
+  // A diferencia de las cotizaciones del vecino, aquí se inspeccionan pedidos
+  // publicados desde un viaje provisional, sin crear reservas ni abrir plazos.
+  const pageSize=3;
+  const {results}=await env.DB.prepare(`SELECT n.*,c.volume_m3 AS volume,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
+    WHERE n.kind='pedido' AND n.owner<>? AND max(n.starts,?)<=min(n.ends,?) AND n.kg<=? AND c.volume_m3<=?
+      AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('en curso','cancelado','finalizado'))
+      AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia','finalizado'))
+    ORDER BY n.starts,n.id LIMIT ? OFFSET ?`).bind(owner,starts,ends,trip.kg,trip.volume,pageSize+1,offset).all();
+  const origin=town(draft.origin),destination=town(draft.destination),offers=[];
+  let unverified=0;
+  for(const {details,...record} of results.slice(0,pageSize)){
+    const order={...JSON.parse(details),...record};
+    const same=order.origin===origin&&order.destination===destination;
+    const reverse=trip.returnToStart&&order.origin===destination&&order.destination===origin;
+    if(!same&&!reverse&&orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,discoveryRadiusKm)===null){
+      if(!trip.baseGeometry)unverified++;
+      continue;
+    }
+    try{
+      const quote=await previewTripQuote(env.DB,env,trip,order,policy);
+      offers.push({...quote,origin:order.origin,destination:order.destination,starts:order.starts,kg:order.kg});
+    }catch(error){if(!(error instanceof NoFeasibleRoute)&&!(error instanceof IncompatibleOffer))unverified++;}
+  }
+  return Response.json({offers,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
+}
+
 async function draftOffers(request,env,owner){
   if(request.method!=='POST')return invalid('Método no admitido.',405);
   let input;
   try{input=await request.json();}catch{return invalid('El borrador no contiene JSON válido.');}
   const n=input?.draft,offset=input?.offset??0;
-  if(n?.kind!=='pedido'||!Number.isSafeInteger(offset)||offset<0||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
-      !validPoint(n.coordinates?.origin)||!validPoint(n.coordinates?.destination))return invalid('Revisá el retiro y la entrega del borrador.');
+  if(!['pedido','oferta'].includes(n?.kind)||!Number.isSafeInteger(offset)||offset<0||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
+      !validPoint(n.coordinates?.origin)||!validPoint(n.coordinates?.destination))return invalid('Revisá el origen y el destino del borrador.');
   const starts=argentinaInstant(n.start),ends=argentinaInstant(n.end),now=Date.now();
   if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<now)return invalid('Revisá la ventana horaria del pedido.');
   await ensureBookings(env.DB);
   const policy=await currentPolicy(env.DB);
+  if(n.kind==='oferta')return draftTripOrders(env,owner,n,starts,ends,offset,policy);
   let capacity;
   try{capacity=orderCapacity(n,policy,true);}catch(error){return invalid(error.message);}
   const order={...capacity.details,kind:'pedido',id:crypto.randomUUID(),owner,starts,ends,kg:capacity.kg,volume:capacity.volume,
@@ -162,22 +216,7 @@ export async function notices(request,env,previewOnly=false){
     let reservedKg=n.kg;
     if(!existing.results.length){
       if(n.kind==='oferta'){
-        if(typeof n.vehicleId!=='string'||!Number.isFinite(n.minimumFee)||n.minimumFee<0)return invalid('Seleccioná tu vehículo e indicá la remuneración mínima.');
-        const vehicle=await readOwnedVehicle(env.DB,owner,n.vehicleId);
-        if(!vehicle)return invalid('Registrá y seleccioná un vehículo de tu perfil.');
-        let free;
-        try{free=offerCapacity(vehicle,n.loads,n.kg);}catch(error){return invalid(error.message);}
-        const stops=[coordinates.origin,coordinates.destination];
-        let returnStarts=null;
-        if(n.returnToStart===true){
-          returnStarts=argentinaInstant(n.returnStart);
-          if(!(starts<returnStarts&&returnStarts<ends))return invalid('Indicá la salida de regreso dentro del horario del viaje.');
-          stops.push(coordinates.origin);
-        }
-        const points=stops.map(([lat,lon])=>lon+','+lat).join(';');
-        const routeResponse=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
-        const route=routeResponse.ok?(await routeResponse.json()).route:null;
-        capacity={volume:free.volumeM3,details:{returnStarts,baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,vehicle,vehicleId:n.vehicleId,loads:n.loads,minimumFee:n.minimumFee,returnToStart:n.returnToStart===true}};
+        try{capacity=await prepareTrip(env,owner,n,starts,ends);}catch(error){return invalid(error.message);}
       }else{
         try{capacity=orderCapacity(n,await currentPolicy(env.DB),n.estimateConfirmed===true);}catch(error){return invalid(error.message);}
         reservedKg=capacity.kg;

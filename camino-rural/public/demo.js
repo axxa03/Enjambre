@@ -522,22 +522,31 @@ function draftOfferControl(panel,draft){
   section.id='draft-offers';button.type='button';
   status.className='notice';status.setAttribute('aria-live','polite');
   section.append(button,status,results);panel.append(section);
+  const trip=draft.kind==='oferta';
   let revision=0,offset=0,unverified=0,points=null;
   button.onclick=async()=>{
+    if(button.disabled||section.hidden||pending!==draft)return;
     const current=revision;
     // Si falló el proveedor en alguna página, un recorrido nuevo vuelve a
     // verificar todos los candidatos y evita duplicar las filas anteriores.
     if(offset===null){offset=0;unverified=0;results.replaceChildren();}
     button.disabled=true;
-    status.dataset.state='loading';status.textContent='Verificando viajes compatibles…';
+    status.dataset.state='loading';status.textContent=trip?'Verificando pedidos compatibles…':'Verificando viajes compatibles…';
     // Solo viajan los puntos del traslado. El alias y el domicilio opcional
     // del vecino se completan aparte y no intervienen en la cotización.
     const {origin,destination}=draft.coordinates;
-    const {kind,start,end,kg,quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared}=draft;
+    const {kind,start,end,kg}=draft;
+    const input={kind,start,end,kg,origin:draft.origin,destination:draft.destination,coordinates:{origin,destination}};
+    if(trip){
+      const {vehicleId,loads,minimumFee}=draft;
+      Object.assign(input,{vehicleId,loads,minimumFee,returnToStart:el('return-to-start').checked,returnStart:el('return-start').value});
+    }else{
+      const {quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared}=draft;
+      Object.assign(input,{quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared});
+    }
     try{
       const response=await fetch('/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
-        body:JSON.stringify({offset,draft:{kind,start,end,kg,quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared,
-          origin:draft.origin,destination:draft.destination,coordinates:{origin,destination}}})});
+        body:JSON.stringify({offset,draft:input})});
       const data=await response.json();
       if(current!==revision||pending!==draft)return;
       if(!response.ok)throw Error(data.error);
@@ -546,7 +555,7 @@ function draftOfferControl(panel,draft){
       const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
       for(const offer of data.offers){
         const option=document.createElement('li');
-        option.textContent=offer.origin+' → '+offer.destination+' · Salida '+dateTime.format(offer.starts)+
+        option.textContent=offer.origin+' → '+offer.destination+(trip?' · '+offer.kg+' kg · Disponible desde ':' · Salida ')+dateTime.format(offer.starts)+
           ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
           (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
         results.append(option);
@@ -554,29 +563,36 @@ function draftOfferControl(panel,draft){
       offset=data.nextOffset;
       unverified+=data.unverified;
       status.dataset.state=unverified?'warning':'info';
-      status.textContent=(results.children.length?'Estimaciones. Publicá el pedido para elegir una oferta.':offset===null?'Sin ofertas verificadas por ahora.':'Hay más viajes para consultar.')+
-        (unverified?' No se pudieron verificar '+unverified+' viajes.':'');
+      const candidates=trip?'pedidos':'viajes';
+      status.textContent=(results.children.length?(trip?'Estimaciones. Publicá el viaje para quedar disponible para esos pedidos.':'Estimaciones. Publicá el pedido para elegir una oferta.'):
+        offset===null?'Sin '+candidates+' verificados por ahora.':'Hay más '+candidates+' para consultar.')+
+        (unverified?' No se pudieron verificar '+unverified+' '+candidates+'.':'');
       button.hidden=offset===null&&!unverified;
-      button.textContent=offset===null?'Reintentar búsqueda':'Consultar más viajes';
+      button.textContent=offset===null?'Reintentar búsqueda':'Consultar más '+candidates;
     }catch(error){
       if(current===revision&&pending===draft){status.dataset.state='error';status.textContent=error.message;}
     }
     finally{if(current===revision&&pending===draft)button.disabled=false;}
   };
-  return ()=>{
+  return (confirmed=false)=>{
     const {origin,destination}=draft.coordinates;
-    const next=JSON.stringify([origin,destination,...(draft.pickups??[]).slice(1).map(stop=>stop.point)]);
-    if(next===points)return;
+    const returnTime=trip&&el('return-to-start').checked?el('return-start').value:null;
+    const next=JSON.stringify([origin,destination,returnTime,...(draft.pickups??[]).slice(1).map(stop=>stop.point)]);
+    if(next===points){
+      if(confirmed&&offset===0)void button.onclick();
+      return;
+    }
     points=next;
     revision++;
     offset=0;
     unverified=0;
     results.replaceChildren();
     status.textContent='';
-    button.textContent='Consultar ofertas preliminares';
-    section.hidden=!origin||!destination||(draft.pickups??[]).slice(1).some(stop=>!stop.point);
+    button.textContent=trip?'Consultar pedidos preliminares':'Consultar ofertas preliminares';
+    section.hidden=!origin||!destination||returnTime===''||(draft.pickups??[]).slice(1).some(stop=>!stop.point);
     button.hidden=false;
     button.disabled=false;
+    if(confirmed)void button.onclick();
   };
 }
 
@@ -648,8 +664,8 @@ function prepareEndpoints(data){
   el('return-start').value=data.returnStart||'';
   function updateReturnTime(){el('return-time').hidden=!trip||!el('return-to-start').checked;}
   function reviewChanges(){el('confirm-points').checked=false;el('publish').disabled=true;savePreview();}
-  el('return-to-start').onchange=()=>{updateReturnTime();reviewChanges();void refreshBasePreview();};
-  el('return-start').oninput=reviewChanges;
+  el('return-to-start').onchange=()=>{updateReturnTime();reviewChanges();updateDraftOfferPoints();void refreshBasePreview();};
+  el('return-start').oninput=()=>{reviewChanges();updateDraftOfferPoints();};
   updateReturnTime();
   for(const [index,key] of ['origin','destination'].entries()){
     el(key+'-label').textContent=labels[index];
@@ -758,7 +774,7 @@ function prepareEndpoints(data){
   }
   setNotice('location-status','');
   el('draft-offers')?.remove();
-  updateDraftOfferPoints=trip?()=>{}:draftOfferControl(panel,pending);
+  updateDraftOfferPoints=draftOfferControl(panel,pending);
   updateDraftOfferPoints();
   el('confirm-points').onchange=()=>{
     const ready=['origin','destination'].every(key=>el('point-'+key).value.trim()&&pending?.coordinates[key])&&(pending.pickups||[]).slice(1).every(p=>Array.isArray(p.point));
@@ -767,6 +783,8 @@ function prepareEndpoints(data){
     }
     if(!ready){el('confirm-points').checked=false;setNotice('location-status','Primero completá origen y destino.','warning');}
     el('publish').disabled=!el('confirm-points').checked;
+    // La confirmación dispara la consulta sin un paso adicional en el chat.
+    if(el('confirm-points').checked)updateDraftOfferPoints(true);
   };
 }
 
