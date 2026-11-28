@@ -2,15 +2,27 @@
 <html lang="es-AR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- El navegador integrado usa Dark Reader. Conservamos la paleta clara elegida para esta demo. -->
-<meta name="darkreader-lock"><meta name="color-scheme" content="light">
+<!-- La aplicación controla su paleta, incluso en navegadores con Dark Reader. -->
+<meta name="darkreader-lock">
+<script>
+// Restaurar antes de cargar los estilos evita un destello del modo estándar.
+const visualKey = 'enjambre-rural.visual';
+try {
+  const saved = localStorage.getItem(visualKey);
+  if (saved === 'light' || saved === 'dark') document.documentElement.dataset.visual = saved;
+} catch {
+  // La selección sigue disponible cuando el navegador bloquea el almacenamiento.
+}
+</script>
 <link rel="icon" type="image/png" href="/enjambre-rural.png">
 <title>Enjambre Rural · Viajes y pedidos</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/theme.css">
 <style>
 .site-header{background:var(--surface);border-bottom:1px solid var(--border-subtle)}
-.site-nav,.workspace{width:min(75rem,100% - 2 * var(--gutter));margin-inline:auto}
+.site-nav,.workspace,.visual-switch{width:min(75rem,100% - 2 * var(--gutter));margin-inline:auto}
+.visual-switch{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding-block:8px}
+.visual-switch button[aria-pressed=true]{background:var(--brand-green-soft);color:var(--brand-green-pressed);border-color:var(--brand-green)}
 .site-nav{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:8px}
 .brand-group{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px}
 .brand-logo{grid-row:span 2;display:block;width:42px;height:42px}
@@ -94,6 +106,10 @@
 .economics-table tbody th{font-weight:500}
 .economics-table tbody tr:hover{background:var(--surface-hover)}
 .economics-table tbody tr:last-child{background:var(--brand-green-soft);font-weight:700}
+/* El verde bosque y el acento lima de AgroPool se aplican a la cabecera del chat. */
+[data-visual] .chat-head{background:linear-gradient(120deg,#102f22,#24573c);color:#fff;border-block-end:3px solid #c9ef75;border-radius:calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0}
+[data-visual] .chat-head p{color:#e0eadc}
+[data-visual] h1{font-size:clamp(1.6rem,3vw,2.25rem);font-weight:700;letter-spacing:-.04em}
 @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:14px}}
 @media(max-width:620px){
   .site-nav{align-items:flex-start;flex-direction:column;gap:5px}
@@ -110,6 +126,37 @@
 </head>
 <body>
 <header class="site-header">
+<div class="visual-switch" role="group" aria-label="Estilo visual" hidden>
+<button type="button" class="small" data-mode="light" aria-pressed="false">Visual claro</button>
+<button type="button" class="small" data-mode="dark" aria-pressed="false">Visual oscuro</button>
+<button type="button" class="small" data-mode="standard" aria-pressed="true">Estándar</button>
+</div>
+<script>
+const visualSwitch = document.querySelector('.visual-switch');
+const visualButtons = visualSwitch.querySelectorAll('[data-mode]');
+const visualRoot = document.documentElement;
+function updateVisualButtons() {
+  const mode = visualRoot.dataset.visual ?? 'standard';
+  for (const button of visualButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+}
+for (const button of visualButtons) {
+  button.addEventListener('click', () => {
+    const mode = button.dataset.mode;
+    if (mode === 'standard') delete visualRoot.dataset.visual;
+    else visualRoot.dataset.visual = mode;
+    updateVisualButtons();
+    try {
+      localStorage.setItem(visualKey, mode);
+    } catch {
+      // Mantener el modo activo durante esta visita aunque no pueda persistirse.
+    }
+  });
+}
+updateVisualButtons();
+visualSwitch.hidden = false;
+</script>
 <nav class="site-nav" aria-label="Navegación principal">
 <div class="brand-group"><img class="brand-logo" src="/enjambre-rural.png" alt="" width="42" height="42"><a class="brand" href="#chat">Enjambre Rural <span class="brand-version">· v{{VERSION}}</span></a><div class="brand-links">
 <a class="changes" href="/changelog">Ver changelog</a>

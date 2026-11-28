@@ -1,5 +1,7 @@
 # Enjambre Rural
 
+En el encabezado de la aplicación, **Visual claro** y **Visual oscuro** aplican variantes inspiradas en AgroPool. **Estándar** recupera la paleta original y es la opción inicial. La preferencia se guarda por navegador. Los modos redefinen los tokens de `theme.css` mediante `data-visual` para que el chat, los formularios y los controles del mapa cambien juntos.
+
 El archivo `VERSION` identifica la versión funcional de la demo. Cada entrega con una funcionalidad mayor incrementa la versión menor; las correcciones incrementan el parche. El build coloca esa versión junto al nombre, arriba de la aplicación y del panel administrativo, y en `/api/version`.
 El dictado permite grabar hasta 10 minutos y terminar manualmente antes. Se solicita audio a 64 kb/s (unos 4,8 MB en 10 minutos); como el navegador puede variar la compresión, se valida el límite de 8 MB antes del envío y también en el servidor. El corte de duración evita dejar el micrófono abierto indefinidamente. La transcripción se agrega al borrador para revisarla antes de enviar.
 

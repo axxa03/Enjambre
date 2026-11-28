@@ -82,6 +82,82 @@
   --chart-8: #DCDDDA;
 }
 
+/* Los modos de la aplicación reutilizan los tokens de formularios, estados y mapas. */
+:root[data-visual] {
+  --radius-card: 18px;
+  --radius-control: 12px;
+}
+
+:root[data-visual="light"] {
+  --bg: #f5f7f1;
+  --bg-secondary: #eff3ea;
+  --surface-hover: #f2f6eb;
+  --border: #ccd6ca;
+  --border-subtle: #e3e8df;
+  --text-primary: #18251d;
+  --text-secondary: #637067;
+  --brand-green: #24573c;
+  --brand-green-hover: #173c2b;
+  --brand-green-pressed: #173c2b;
+  --brand-green-soft: #eaf4dc;
+  --brand-yellow: #c9ef75;
+  --brand-yellow-hover: #d5f593;
+  --brand-yellow-pressed: #b9dc6d;
+  --shadow-card: 0 12px 32px rgb(23 60 43 / 8%);
+}
+
+:root[data-visual="dark"] {
+  color-scheme: dark;
+  --bg: #101b15;
+  --bg-secondary: #15251c;
+  --surface: #1b2c22;
+  --surface-hover: #263c2e;
+  --border: #496150;
+  --border-subtle: #334a3b;
+  --text-primary: #f1f5eb;
+  --text-secondary: #bdccbf;
+  --text-tertiary: #a6b7aa;
+  --text-disabled: #899e8d;
+  --brand-green: #c9ef75;
+  --brand-green-hover: #dcf7a1;
+  --brand-green-pressed: #b8dc69;
+  --brand-green-soft: #2d4328;
+  --brand-green-subtle: #223826;
+  --brand-green-border: #476242;
+  --brand-yellow: #e3cc73;
+  --brand-yellow-hover: #f1df9a;
+  --brand-yellow-pressed: #d4bb61;
+  --success: #c9ef9d;
+  --success-bg: #263e2c;
+  --success-border: #476747;
+  --warning: #ffe097;
+  --warning-icon: #ffe097;
+  --warning-bg: #3a301d;
+  --warning-border: #69552e;
+  --danger: #ffb9b5;
+  --danger-bg: #422927;
+  --danger-border: #78433d;
+  --info: #b9dbff;
+  --info-bg: #203345;
+  --info-border: #405c76;
+  --neutral: var(--text-secondary);
+  --neutral-bg: var(--bg-secondary);
+  --neutral-border: var(--border);
+  --disabled-bg: #2c3c32;
+  --disabled-text: #a1b1a4;
+  --focus-ring: #c9ef75;
+  --shadow-card: 0 12px 32px rgb(0 0 0 / 18%);
+}
+
+/* En oscuro los botones rellenos usan acentos claros y requieren tinta oscura. */
+[data-visual="dark"] button.accent:enabled { color: #18251d; }
+@media (forced-colors: none) {
+  [data-visual="dark"] select:not([multiple], [size]),
+  [data-visual="dark"] select[size="1"] {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bdccbf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {

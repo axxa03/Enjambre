@@ -1,4 +1,5 @@
 [
+  {"version":"0.15.0","changes":["La aplicación agrega Visual claro y Visual oscuro con la paleta de AgroPool y permite volver a Estándar desde el encabezado. La preferencia visual se guarda en el navegador."]},
   {"version":"0.14.0","changes":["El chat propone combinaciones de pedidos compatibles dentro de cada página de búsqueda del borrador y compara la ruta conjunta y el ingreso estimado.","Los viajes publicados muestran automáticamente en el chat la combinación de solicitudes recibidas con su comparación de costos."]},
   {"version":"0.13.1","changes":["Al confirmar los puntos de un borrador, el chat consulta automáticamente viajes u órdenes compatibles. Los viajes sin publicar también se evalúan por corredor, capacidad, horarios, ruta y estimación de tarifa."]},
   {"version":"0.13.0","changes":["El chat abre la ficha de revisión y consulta pedidos u ofertas reales. Presenta las coincidencias de los avisos publicados con sus controles de cotización y propuesta dentro de la conversación."]},
