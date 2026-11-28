@@ -176,6 +176,13 @@ el('send').onclick=async()=>{
     // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
     if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
     renderChat();
+    // Una orden de revisión abre la ficha dentro de la conversación. Las
+    // confirmaciones de puntos y publicación siguen siendo explícitas.
+    if(answer.action==='review')await reviewNotice([...history]);
+    if(answer.action==='show_matches'){
+      try{await loadBoard(undefined,{kind:answer.kind});}
+      catch(error){setNotice('chat-match-status',error.message,'error');}
+    }
     el('messages').scrollTop=el('messages').scrollHeight;setNotice('feedback','','neutral');
   }catch(e){setNotice('feedback',e.message,'error');}finally{el('send').disabled=false;}
 };
@@ -247,6 +254,9 @@ el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
 
 const previewKey='camino.preview.v1.'+conversation;
 el('new-chat').onclick=()=>{
+  activeChatMatches=null;
+  el('chat-matches').replaceChildren();
+  setNotice('chat-match-status','');
   // Reload invalidates pending chat, dictation and preview callbacks together.
   // The notebook stays the same because it owns saved vehicles and notices.
   const next=crypto.randomUUID();
@@ -310,10 +320,16 @@ function restorePreview(){
   }
 }
 
-async function loadBoard(notice){
+let activeChatMatches=null;
+async function loadBoard(notice,chatFilter=activeChatMatches){
+  activeChatMatches=chatFilter;
   const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:notice?JSON.stringify(notice):undefined});
   const data=await response.json();if(!response.ok)throw Error(data.error);
   if(data.vehicles)savedFleet=data.vehicles;
+  // Ignorar una actualización tardía si la persona cambió de consulta.
+  if(chatFilter!==activeChatMatches)return;
+  const chatResults=chatFilter&&el('chat-matches');
+  if(chatResults)chatResults.replaceChildren();
   const list=el('list');list.replaceChildren();
   for(const own of data.mine){
     const row=document.createElement('article');row.className='notice-row';
@@ -365,7 +381,10 @@ async function loadBoard(notice){
     window.logisticsOperations?.compareOffers(row,group,candidates);
     if(matches.length)row.append(group);
     if(!matches.length&&own.displayState==='buscando pedidos')description.append(' · Sin coincidencias por ahora.');
-    list.append(row);
+    // Las cotizaciones y propuestas del chat usan los mismos controles y las
+    // mismas comprobaciones de disponibilidad que el tablero.
+    const inChat=chatResults&&(!chatFilter.id||own.id===chatFilter.id)&&(!chatFilter.kind||own.kind===chatFilter.kind);
+    (inChat?chatResults:list).append(row);
     // Se verifican los candidatos uno a uno para mostrar el precio o el
     // motivo de indisponibilidad sin bloquear la publicación del aviso.
     void (async()=>{
@@ -390,9 +409,11 @@ async function fleetContext(messages){
 el('discard-preview').onclick=()=>{
   pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;setNotice('summary','Vista previa cancelada. Podés corregir los datos en el chat.','info');
 };
-el('preview').onclick=async()=>{
+el('preview').onclick=()=>reviewNotice(el('draft').value.trim()
+  ?[...history,{role:'user',content:el('draft').value.trim()}]:[...history]);
+async function reviewNotice(messages){
+  if(el('preview').disabled)return;
   pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;
-  const messages=el('draft').value.trim()?[...history,{role:'user',content:el('draft').value.trim()}]:history;
   if(!messages.length){setNotice('summary','Contá qué necesitás llevar o qué viaje ofrecés.','warning');return;}
   el('preview').disabled=true;
   setNotice('summary','Preparando vista previa…','loading');
@@ -477,11 +498,11 @@ el('publish').onclick=async()=>{
   }
   el('publish').disabled=true;
   try{
-    await loadBoard(published);localStorage.setItem('camino.alias',alias);
+    await loadBoard(published,{id:published.id});localStorage.setItem('camino.alias',alias);
     // Si la persona abrió otra vista previa durante el guardado, el resultado
     // pertenece a la ficha anterior y no debe borrar el borrador actual.
     if(pending!==draft)return;
-    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso guardado. Podés volver para consultar nuevas coincidencias.','success');
+    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso publicado. Revisá las coincidencias en esta conversación o pedime que vuelva a buscar.','success');
   }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };

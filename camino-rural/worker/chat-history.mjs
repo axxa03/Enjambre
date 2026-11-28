@@ -8,6 +8,24 @@ async function chatIdentity(request){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(notebook));
   return {conversation,owner:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
 }
+// Las acciones del modelo son solicitudes de lectura o revisión. La credencial
+// viene de la petición real y ninguna acción de chat autoriza publicar ni reservar.
+async function chatAction(request,env,action){
+  if(action?.action==='review')return {text:'Abro la ficha para que revises el aviso acá en el chat.',action:'review'};
+  if(action?.action==='matches'){
+    const response=await notices(new Request(request.url,{headers:request.headers}),env);
+    const data=await response.json();
+    if(!response.ok)return {text:'No pude consultar tus coincidencias. '+data.error};
+    const own=data.mine.filter(notice=>!action.kind||notice.kind===action.kind);
+    if(!own.length)return {text:'Todavía no hay avisos propios de ese tipo. Contame qué necesitás transportar o qué viaje vas a hacer y busco para ese recorrido.'};
+    const ids=new Set(own.map(notice=>notice.id));
+    return {text:chatMatchSummary(data.matches.filter(match=>ids.has(match.mine)),'para tus avisos publicados'),action:'show_matches',kind:action.kind};
+  }
+  if(action?.action!=='search')return null;
+  const response=await searchConversationRoute(env,request.headers.get('X-Notebook'),action);
+  return {text:response};
+}
+
 export async function recordedChat(request,env,path){
   const identity=await chatIdentity(request);
   if(!identity)return Response.json({error:'Recargá la página para iniciar una conversación.'},{status:400});
@@ -22,11 +40,19 @@ export async function recordedChat(request,env,path){
   const last=Array.isArray(messages)?messages.at(-1):null;
   if(last?.role!=='user'||typeof last.content!=='string'||!last.content.trim()||last.content.length>6000)return Response.json({error:'Mensaje inválido.'},{status:400});
   const response=await groq(request,env,path);
-  const data=await response.clone().json();
+  let data=await response.clone().json();
+  if(response.ok){
+    let action;
+    try{action=JSON.parse(data.text.replace(/^\s*```(?:json)?\s*|```\s*$/g,''));}catch{/* El diálogo normal también admite texto libre. */}
+    if(action?.action){
+      try{data={...data,...await chatAction(request,env,action)};}
+      catch{data={...data,text:'No pude consultar las coincidencias ahora. Podés pedirme que vuelva a buscar.'};}
+    }
+  }
   // Capture failures too: a provider outage and a poor answer need different fixes.
   await env.DB.prepare('INSERT INTO chat_turns(conversation,owner_hash,created_at,model,prompt_version,user_text,reply,status,context_count) VALUES(?,?,?,?,?,?,?,?,?)')
     // Persist the responder, not the preferred model: fallback attribution must
     // survive reloads. A failed cascade has no responding model.
     .bind(conversation,owner,Date.now(),data.model??'none',CHAT_PROMPT_VERSION,last.content,data.text??data.error,response.status,messages.length).run();
-  return response;
+  return response.ok?Response.json(data,{headers:{'Cache-Control':'no-store'}}):response;
 }

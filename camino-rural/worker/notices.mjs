@@ -73,6 +73,42 @@ async function draftOffers(request,env,owner){
   return Response.json({offers,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
 }
 
+function chatMatchSummary(matches,scope){
+  if(!matches.length)return 'No encontré coincidencias '+scope+' por ahora.';
+  const time=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
+  const visible=matches.slice(0,5).map(match=>'• '+match.origin+' → '+match.destination+' · '+match.kg+' kg · '+time.format(match.starts)+' a '+time.format(match.ends));
+  return 'Encontré '+matches.length+' coincidencia(s) preliminar(es) '+scope+'.'+
+    (matches.length>visible.length?' Te muestro las primeras '+visible.length+'.':'')+'\n'+visible.join('\n');
+}
+
+// Antes de tener puntos y vehículo confirmados, solo se puede cruzar el sentido
+// y la ventana. El motor completo verifica corredor, carga, ruta y cotización
+// cuando existe un aviso publicable. Esta consulta nunca escribe avisos.
+async function searchConversationRoute(env,owner,query){
+  const {kind,origin,destination,roundTrip}=query;
+  if(!['pedido','oferta'].includes(kind)||![origin,destination].every(value=>typeof value==='string'&&value.trim()&&value.length<=250))
+    return '¿Desde dónde y hasta dónde querés que busque?';
+  const starts=argentinaInstant(query.start),ends=argentinaInstant(query.end),now=Date.now();
+  if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<now)
+    return '¿Para qué fecha y entre qué horarios querés que busque?';
+  await ensureBookings(env.DB);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_phases(id TEXT PRIMARY KEY,phase TEXT NOT NULL)').bind().run();
+  const from=town(origin),to=town(destination);
+  const {results}=await env.DB.prepare(`SELECT n.origin,n.destination,n.kg,n.starts,n.ends,count(*) OVER () AS total
+    FROM notices n WHERE n.kind=? AND n.owner<>? AND max(n.starts,?,?)<=min(n.ends,?)
+    AND ((n.origin=? AND n.destination=?) OR (?=1 AND n.origin=? AND n.destination=?))
+    AND (n.kind='pedido' OR n.starts>?)
+    AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('en curso','cancelado','finalizado'))
+    AND NOT EXISTS(SELECT 1 FROM bookings b WHERE n.kind='pedido' AND b.shipment=n.id
+      AND b.state NOT IN ('negociación','pendiente de confirmación','rechazado','vencido','cancelado','liberado'))
+    ORDER BY n.starts,n.id LIMIT 5`).bind(kind==='oferta'?'pedido':'oferta',owner,starts,now,ends,from,to,kind==='oferta'&&roundTrip===true?1:0,to,from,now).all();
+  const scope='por localidad y horario';
+  const result=chatMatchSummary(results,scope);
+  const total=results[0]?.total??0;
+  const summary=total>results.length?'Hay '+total+' en total. '+result:result;
+  return summary+' Con los puntos exactos puedo verificar desvíos y compatibilidad.';
+}
+
 export async function notices(request,env,previewOnly=false){
   const owner=request.headers.get('X-Notebook');
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner||''))return invalid('Falta el identificador privado de este navegador.');
