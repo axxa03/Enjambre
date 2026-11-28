@@ -7,17 +7,17 @@ import assert from 'node:assert/strict';
 const elements={};
 const makeElement=()=>({value:'',dataset:{},children:[],append(...children){this.children.push(...children);},replaceChildren(){this.children=[];},get childElementCount(){return this.children.length;},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
 const element=id=>elements[id]??=makeElement();
-let resolveChat, calls=0, profileHeader, previewHeader;
+let resolveChat, calls=0, profileHeader, previewHeader, pollRoads, showRoad=true;
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
   sessionStorage:{getItem:()=>null,setItem(){}},localStorage:{getItem:()=>null,setItem(){}},
-  crypto,window:{},setInterval(){},
+  crypto,window:{},setInterval(callback,delay){if(delay===60000)pollRoads=callback;},
   document:{getElementById:element,createElement:makeElement,addEventListener(){}},
   fetch:async (url,options)=>{
     if(url==='/api/history')return {ok:true,json:async()=>({messages:[]})};
     if(url==='/api/notices')return {ok:true,json:async()=>({mine:[],matches:[]})};
-    if(url==='/api/community?mode=notifications')return {ok:true,json:async()=>({notifications:[
+    if(url==='/api/community?mode=notifications')return {ok:true,json:async()=>({notifications:showRoad?[
       {alert:{id:'propio',subtype:'Inundación',status:'Vigente'},reasons:['Hubo aportes recientes a tu reporte.'],operations:[]}
-    ]})};
+    ]:[]})};
     if(url==='/api/vehicles'){
       profileHeader=options.headers['X-Notebook'];
       return {ok:true,json:async()=>({vehicles:[]})};
@@ -35,6 +35,10 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 await tick();
 assert.equal(element('road-activity').hidden,false);
 assert.match(element('road-activity-items').textContent,/aportes recientes/);
+showRoad=false;
+pollRoads();
+await tick();
+assert.equal(element('road-activity').hidden,true);
 let prevented=0;
 const press=options=>element('draft').onkeydown({key:'Enter',preventDefault(){prevented++;},...options});
 element('draft').value='Necesito que me traigan un repuesto';

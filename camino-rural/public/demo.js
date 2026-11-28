@@ -363,11 +363,13 @@ function renderNotice(own,matches,inChat){
     const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
     title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
     canvas.className='inline-map';canvas.style.height='240px';details.append(title,canvas);row.append(details);
-    const relevantRoads=[];
+    let relevantRoads=[];
     let map,roadLayer;
-    row.addEventListener('community-alert',({detail:item})=>{
-      relevantRoads.push(item);
-      if(roadLayer)drawRoad(item);
+    row.addEventListener('community-alerts',({detail:items})=>{
+      relevantRoads=items;
+      if(!roadLayer)return;
+      roadLayer.clearLayers();
+      for(const item of items)drawRoad(item);
     });
     function drawRoad(item){
       const label=document.createElement('button');
@@ -493,55 +495,74 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     el('my-activity').hidden=!activity.childElementCount;
     tripMap.hidden=!window.L||!ownActive.some(own=>own.kind==='oferta'&&own.geometry?.length>1);
     // Las alertas de texto siguen disponibles si el navegador no carga Leaflet.
-    void showRoadActivity(revision,ownActive,tripMap).catch(()=>{});
+    refreshRoadActivity=()=>showRoadActivity(revision,ownActive,tripMap);
+    void refreshRoadActivity().catch(()=>{});
     if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
   }finally{if(revision===boardRevision)boardLoading=false;}
 }
 
+let refreshRoadActivity=async()=>{};
+let roadRequest=0;
+let lastRoadNotifications=[];
+const renderedRoadAlerts=new WeakMap();
 async function showRoadActivity(revision,ownActive,tripMap){
+  const request=++roadRequest;
   // El mapa sigue disponible si la consulta de alertas falla.
-  let notifications=[];
+  let notifications=lastRoadNotifications;
   try{
     const response=await fetch('/api/community?mode=notifications',{headers:{'X-Notebook':notebook},cache:'no-store'});
     if(response.ok)({notifications}=await response.json());
-  }catch{/* Los recorridos propios ya se cargaron. */}
-  if(revision!==boardRevision)return;
+  }catch{/* Conservá la última vista si la consulta falla. */}
+  if(revision!==boardRevision||request!==roadRequest)return;
+  lastRoadNotifications=notifications;
   const activity=el('road-activity-items');
-  activity.replaceChildren();
   // La bandeja ya aplica permisos y pertinencia geográfica en el servidor.
   // Mostramos las cinco novedades más recientes; el botón Mis alertas abre el resto.
-  for(const item of notifications.slice(0,5)){
-    const row=document.createElement('li');
-    const button=document.createElement('button');
-    button.type='button';
-    button.textContent=item.alert.subtype+' · '+item.alert.status;
-    button.onclick=()=>openRoads('road_context','',item.alert.id);
-    const reason=document.createElement('p');
-    reason.textContent=item.reasons.join(' ');
-    row.append(button,reason);
-    activity.append(row);
+  const recent=notifications.slice(0,5);
+  const signature=JSON.stringify(recent);
+  if(renderedRoadAlerts.get(activity)!==signature){
+    activity.replaceChildren();
+    renderedRoadAlerts.set(activity,signature);
+    for(const item of recent){
+      const row=document.createElement('li');
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=item.alert.subtype+' · '+item.alert.status;
+      button.onclick=()=>openRoads('road_context','',item.alert.id);
+      const reason=document.createElement('p');
+      reason.textContent=item.reasons.join(' ');
+      row.append(button,reason);
+      activity.append(row);
+    }
+    el('road-activity').hidden=!activity.childElementCount;
   }
-  el('road-activity').hidden=!activity.childElementCount;
   if(!tripMap.hidden){
     const {showContextMap}=await import('/context-map.js');
-    if(revision!==boardRevision)return;
+    if(revision!==boardRevision||request!==roadRequest)return;
     showContextMap(tripMap,ownActive,notifications,window.L,id=>{
       noticeRows.get(id)?.scrollIntoView({block:'center'});
     },id=>openRoads('road_context','',id));
   }
-  for(const item of notifications){
-    for(const id of item.operations){
-      const row=noticeRows.get(id);
-      if(!row)continue;
+  for(const [id,row] of noticeRows){
+    const items=notifications.filter(item=>item.operations.includes(id));
+    const signature=JSON.stringify(items);
+    if(renderedRoadAlerts.get(row)===signature)continue;
+    const previous=row.querySelector('.operation-road-alerts');
+    if(previous)previous.remove();
+    const group=document.createElement('div');
+    group.className='operation-road-alerts';
+    for(const item of items){
       const button=document.createElement('button');
       const distance=item.distanceKm==null?'':' · a '+item.distanceKm+' km aproximadamente';
       button.type='button';
       button.textContent=item.alert.subtype+' · '+item.alert.severity+' · '+item.alert.status+distance;
       button.title=item.reasons.join(' ');
       button.onclick=()=>openRoads('road_context','',item.alert.id);
-      row.append(button);
-      row.dispatchEvent(new CustomEvent('community-alert',{detail:item}));
+      group.append(button);
     }
+    if(items.length)row.append(group);
+    row.dispatchEvent(new CustomEvent('community-alerts',{detail:items}));
+    renderedRoadAlerts.set(row,signature);
   }
 }
 
@@ -695,6 +716,13 @@ void loadBoard(undefined,activeChatMatches,{resume:true}).catch(e=>setNotice('ch
 // cotizaciones se comprueban sólo para las fichas que cambiaron.
 setInterval(watchMatches,30000);
 document.addEventListener('visibilitychange',watchMatches);
+// También hay autores de avisos sin viajes o pedidos. Su bandeja tiene su
+// propio ciclo y deja de consultar cuando la pestaña no está visible.
+function watchRoadActivity(){
+  if(!document.hidden&&!boardLoading)void refreshRoadActivity().catch(()=>{});
+}
+setInterval(watchRoadActivity,60000);
+document.addEventListener('visibilitychange',watchRoadActivity);
 
 // Only the preview owner sees precise meeting places. Towns still drive corridor matching.
 let noticeMap;
