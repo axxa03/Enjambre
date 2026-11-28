@@ -1,4 +1,5 @@
 [
+  {"version":"0.21.8","changes":["Vincula las alertas del recorrido confirmado a la ficha de pedido del vecino y a la ficha de viaje del viajante."]},
   {"version":"0.21.7","changes":["Muestra novedades de caminos pertinentes en la pantalla principal, incluidas actualizaciones de avisos propios, aunque no cargue el mapa."]},
   {"version":"0.21.6","changes":["Conserva la ficha completa de un aviso propio cuando el autor también sigue la zona del reporte."]},
   {"version":"0.21.5","changes":["La búsqueda de alertas y posibles duplicados recorre los candidatos geográficos por tandas, incluso cuando hay más de cien avisos en la zona."]},

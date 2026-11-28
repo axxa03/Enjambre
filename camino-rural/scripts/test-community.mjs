@@ -144,7 +144,7 @@ for(const owner of [author,neighbor]){
   const notices=(await api({mode:'notifications'},undefined,owner)).notifications;
   const entry=notices.find(item=>item.alert.id===real.id);
   assert.equal(entry.confirmedTrip,true);
-  assert(entry.operations.includes(trip));
+  assert.deepEqual(entry.operations,[owner===author?trip:shipment]);
   assert(!JSON.stringify(entry).includes(JSON.stringify(path.coordinates)));
 }
 assert.equal((await api({mode:'notifications'},undefined,unrelated)).notifications.length,0);

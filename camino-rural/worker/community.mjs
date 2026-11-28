@@ -190,7 +190,7 @@ async function communityNotifications(db,env,scope,actor,owner,now){
       await ensureBookings(db);
       const operations=await communityRows(db,`SELECT n.id,n.kind,n.starts,n.ends,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
         WHERE n.owner=? AND n.ends>=? AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('cancelado','finalizado'))`,owner,now);
-      const bookings=await communityRows(db,`SELECT b.trip,b.driver,b.neighbor,b.plan,n.starts,n.ends FROM bookings b JOIN notices n ON n.id=b.trip
+      const bookings=await communityRows(db,`SELECT b.trip,b.shipment,b.driver,b.neighbor,b.plan,n.starts,n.ends FROM bookings b JOIN notices n ON n.id=b.trip
         WHERE (b.driver=? OR b.neighbor=?) AND n.ends>=? AND b.state IN (${activeLoads.map(()=>'?').join(',')})`,owner,owner,now,...activeLoads);
       for(const row of operations){
         const details=JSON.parse(row.details);
@@ -202,7 +202,10 @@ async function communityNotifications(db,env,scope,actor,owner,now){
       }
       for(const row of bookings){
         const path=await communityConfirmedPath(db,env,row);
-        if(path?.length>1)targets.push({geometry:{type:'LineString',coordinates:path},radius:1,starts:row.starts,ends:row.ends,reason:'Puede afectar un viaje confirmado en el que participás.',operation:row.trip,confirmedTrip:true});
+        // El mismo corredor afecta la ficha del viaje para quien conduce y
+        // la ficha del pedido para quien espera la entrega.
+        const operation=row.driver===owner?row.trip:row.shipment;
+        if(path?.length>1)targets.push({geometry:{type:'LineString',coordinates:path},radius:1,starts:row.starts,ends:row.ends,reason:'Puede afectar un viaje confirmado en el que participás.',operation,confirmedTrip:true});
       }
     }
   }
