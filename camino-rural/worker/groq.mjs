@@ -140,11 +140,17 @@ export async function groq(request,env,path){
                 ficha={...order,cargo:{safety,category,needs}};
                 text=JSON.stringify(ficha);
               }
-              // Sin paradas explícitas, el servidor usa el origen confirmado
-              // en el mapa como retiro ordinario. Un array vacío corta ese flujo.
-              if(ficha?.kind==='pedido'&&Array.isArray(ficha.pickups)&&!ficha.pickups.length){
-                delete ficha.pickups;
-                text=JSON.stringify(ficha);
+              if(ficha?.kind==='pedido'&&Array.isArray(ficha.pickups)){
+                const [stop]=ficha.pickups;
+                // Groq a veces repite el origen como una parada sin datos.
+                // El servidor ya usa ese punto como retiro ordinario por defecto.
+                const redundantOrigin=ficha.pickups.length===1&&typeof stop?.name==='string'&&
+                  typeof ficha.origin==='string'&&stop.name.trim().toLowerCase()===ficha.origin.trim().toLowerCase()&&
+                  stop.merchant==null&&stop.serviceMinutes==null&&stop.hours==null&&!stop.hoursConfirmed;
+                if(!ficha.pickups.length||redundantOrigin){
+                  delete ficha.pickups;
+                  text=JSON.stringify(ficha);
+                }
               }
               if(!validPreview(ficha))throw Error('Ficha inválida');
               if(ficha.kind==='oferta'&&!ficha.missing){
