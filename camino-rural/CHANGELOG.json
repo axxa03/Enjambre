@@ -1,4 +1,5 @@
 [
+  {"version":"0.19.7","changes":["La revisión contrasta el espacio ofrecido con la ficha del vehículo y vuelve a consultar a Groq si confunde carga ocupada con capacidad libre."]},
   {"version":"0.19.6","changes":["La revisión conserva el retiro ordinario en el origen cuando Groq devuelve una lista de paradas vacía.","Se reintenta la ficha si Groq usa la misma estancia como origen y destino de ida en un viaje con vuelta."]},
   {"version":"0.19.5","changes":["La ficha conserva quién retira el pedido y en qué punto cuando hay una opción alternativa.","El chat evita solicitar el tiempo de atención si el retiro no es en un comercio."]},
   {"version":"0.19.4","changes":["Si Groq limita un modelo, se prueban las demás claves y después los modelos de respaldo que quedaron disponibles.","El chat interpreta hoy y mañana como fechas ya declaradas."]},

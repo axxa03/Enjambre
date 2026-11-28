@@ -6,8 +6,10 @@ import {groq} from '../worker/groq.mjs';
 const originalFetch=globalThis.fetch;
 const originalRandom=Math.random;
 const primary='qwen/qwen3.8-27b', fallback='openai/gpt-oss-120b';
-const request=()=>new Request('https://demo/api/chat',{method:'POST',body:JSON.stringify([{role:'user',content:'Hola',model:'untrusted-ui-metadata'}])});
+const request=()=>new Request('https://demo/api/chat',{method:'POST',headers:{'X-Notebook':'4be023fa-46d3-4228-9a1c-6e4d88dcafae'},body:JSON.stringify([{role:'user',content:'Hola',model:'untrusted-ui-metadata'}])});
 const completion=(text,finish_reason='stop')=>Response.json({choices:[{message:{content:text},finish_reason}]});
+const hilux={maxKg:600,volumeM3:2,compartments:[{name:'caja',maxKg:600,volumeM3:2}]};
+const DB={prepare:()=>({bind:()=>({all:async()=>({results:[{profile:JSON.stringify(hilux)}]})})})};
 async function run(responses,path='/api/chat',backup,third){
   const calls=[];
   globalThis.fetch=async(url,options)=>{
@@ -16,7 +18,7 @@ async function run(responses,path='/api/chat',backup,third){
     calls.push({...JSON.parse(options.body),authorization:options.headers.Authorization});
     const next=responses.shift();if(next instanceof Error)throw next;return next;
   };
-  const response=await groq(request(),{GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:backup,GROQ_API_KEY_BACKUP_2:third},path);
+  const response=await groq(request(),{DB,GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:backup,GROQ_API_KEY_BACKUP_2:third},path);
   return {status:response.status,data:await response.json(),calls};
 }
 try{
@@ -47,10 +49,14 @@ try{
   const ordinary=await run([completion(JSON.stringify({...validOrder,pickups:[]}))],'/api/preview');
   assert.deepEqual(JSON.parse(ordinary.data.text),validOrder);
   const trip={...order,kind:'oferta',origin:'La Querencia',destination:'Armstrong',returnToStart:true,
-    returnStart:'2099-01-01T16:00',vehicleId:'hilux',minimumFee:0,loads:[]};
+    returnStart:'2099-01-01T16:00',vehicleId:'hilux',minimumFee:0,loads:[{name:'caja',available:true,kg:0,volumeM3:0}]};
   const samePoint=await run([completion(JSON.stringify({...trip,destination:trip.origin})),completion(JSON.stringify(trip))],'/api/preview');
   assert.equal(samePoint.data.model,fallback);
   assert.deepEqual(JSON.parse(samePoint.data.text),trip);
+  const falseLoad={...trip,kg:600,loads:[{...trip.loads[0],kg:600,volumeM3:2}]};
+  const capacity=await run([completion(JSON.stringify(falseLoad)),completion(JSON.stringify(trip))],'/api/preview');
+  assert.equal(capacity.data.model,fallback);
+  assert.deepEqual(JSON.parse(capacity.data.text),trip);
   const corrected=await run([completion(JSON.stringify(order)),completion(JSON.stringify(validOrder))],'/api/preview');
   assert.equal(corrected.data.model,fallback);
   assert.equal(corrected.data.reasoning_effort,'medium');

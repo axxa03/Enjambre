@@ -12,7 +12,7 @@ const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
-writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
+writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/api/version')return Response.json({version:${JSON.stringify(version)}},{headers:{'Cache-Control':'no-store'}});
