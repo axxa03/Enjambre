@@ -54,7 +54,19 @@ assert.equal(ranked[0].id,nearby.id);assert.equal(ranked[0].jurisdictionMatches,
 assert.ok(ranked.some(m=>m.id===offer.id&&m.jurisdictionMatches===0));
 const returnOrder={...order,id:crypto.randomUUID(),origin:'Las Parejas',destination:'Armstrong'};
 assert.equal((await visit(neighbor,returnOrder)).matches.some(m=>m.mine===returnOrder.id),false);
-const roundTrip={...offer,id:crypto.randomUUID(),returnToStart:true};
+const roundTrip={...offer,id:crypto.randomUUID(),returnToStart:true,returnStart:"2099-03-01T16:00"};
 await visit(driver,roundTrip);
 assert.equal((await visit(neighbor)).matches.some(m=>m.mine===returnOrder.id&&m.id===roundTrip.id),true);
 assert.equal((await visit(crypto.randomUUID())).mine.length,0);
+
+// Cargar el historial en SQL evita ejecutar 201 altas y consultas de rutas.
+// El listado bajo prueba sigue pasando por el mismo endpoint que Mis avisos.
+const copy=db.prepare('INSERT INTO notices SELECT ?,owner,kind,origin,destination,starts,ends,kg,detail FROM notices WHERE id=?');
+const copyLoad=db.prepare('INSERT INTO notice_capacity SELECT ?,volume_m3,details FROM notice_capacity WHERE notice_id=?');
+const collection=[];
+for(let i=0;i<201;i++){
+  const id=crypto.randomUUID();copy.run(id,order.id);copyLoad.run(id,order.id);collection.push(id);
+}
+const ownIds=new Set((await visit(neighbor)).mine.map(n=>n.id));
+const visible=new Set((await visit(driver)).matches.filter(m=>m.mine===offer.id).map(m=>m.id));
+assert.ok(collection.every(id=>ownIds.has(id)&&visible.has(id)),'Todos los pedidos compatibles deben seguir accesibles.');

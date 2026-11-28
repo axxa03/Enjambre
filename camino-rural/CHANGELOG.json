@@ -1,4 +1,8 @@
 [
+  {"version":"0.9.5","changes":["Se corrigió el envío de solicitudes de chat y dictado a Groq desde el sitio publicado. El servidor rechaza redirecciones del proveedor para proteger la clave y el contenido."]},
+  {"version":"0.9.0","changes":["Mis avisos y la lista de coincidencias muestran también las publicaciones que antes quedaban ocultas al superar 50 avisos o 200 coincidencias.","Se comprobó que dos confirmaciones simultáneas para el último espacio libre del viaje sólo reservan la carga que cabe."]},
+  {"version":"0.9.0","changes":["Cotización individual con combustible del viaje original y adicionales por caminos según retiro y entrega.","Búsqueda de direcciones y registro del horario de regreso previsto.","Negociaciones paralelas con turnos renovables de veinte minutos, confirmación única y agrupación de retiros compartidos."]},
+  {"version":"0.8.0","changes":["Se habilitó el acceso protegido a administración en producción y se verificó el recorrido vial de ejemplo hasta Armstrong."]},
   {"version":"0.8.0","changes":["Las consultas de caminos y tiempos identifican la aplicación ante el proveedor y registran los errores de conexión sin guardar las coordenadas de los usuarios."]},
   {"version":"0.8.0","changes":["Se verificó en Chrome el traslado entre dos perfiles independientes, desde la publicación con GPS de prueba hasta la entrega con código y la liquidación simulada."]},
   {"version":"0.8.0","changes":["Los puntos de las estancias muestran el nombre ficticio, el orden y el pedido al pasar el cursor. Al tocar el punto o elegir la estancia en la lista se abre la ficha con el estado del contacto por WhatsApp."]},

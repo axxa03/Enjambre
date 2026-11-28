@@ -75,11 +75,16 @@ export async function notices(request,env){
         try{free=remainingCapacity(vehicle,n.loads);}catch(error){return invalid(error.message);}
         if(n.kg>free.kg||free.volumeM3<=0)return invalid('El espacio ofrecido supera la capacidad libre.');
         const stops=[coordinates.origin,coordinates.destination];
-        if(n.returnToStart===true)stops.push(coordinates.origin);
+        let returnStarts=null;
+        if(n.returnToStart===true){
+          returnStarts=parse(n.returnStart);
+          if(!validCalendar(n.returnStart,returnStarts)||returnStarts<=starts||returnStarts>=ends)return invalid('Indicá la salida de regreso dentro del horario del viaje.');
+          stops.push(coordinates.origin);
+        }
         const points=stops.map(([lat,lon])=>lon+','+lat).join(';');
         const routeResponse=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
         const route=routeResponse.ok?(await routeResponse.json()).route:null;
-        capacity={volume:free.volumeM3,details:{baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,vehicle,vehicleId:n.vehicleId,loads:n.loads,minimumFee:n.minimumFee,returnToStart:n.returnToStart===true}};
+        capacity={volume:free.volumeM3,details:{returnStarts,baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,vehicle,vehicleId:n.vehicleId,loads:n.loads,minimumFee:n.minimumFee,returnToStart:n.returnToStart===true}};
       }else{
         if(!Number.isSafeInteger(n.quantity)||n.quantity<1||![n.lengthM,n.widthM,n.heightM].every(positiveMeasure))return invalid('Indicá cantidad y tres dimensiones positivas por unidad.');
         // El vecino confirma una cota superior para cada medida estimada.
@@ -116,7 +121,7 @@ export async function notices(request,env){
     if(n.endpoints)writes.push(env.DB.prepare('INSERT OR IGNORE INTO notice_places SELECT id,owner,? FROM notices WHERE id=? AND owner=?').bind(JSON.stringify(n.endpoints),n.id,owner));
     await env.DB.batch(writes);
   }else if(request.method!=='GET')return invalid('Método no admitido.',405);
-  const mine=await env.DB.prepare("SELECT n.id,n.kind,n.origin,n.destination,n.detail,n.starts,n.ends,COALESCE((SELECT phase FROM notice_phases WHERE id=n.id),'publicado') AS phase,p.places,c.details AS ownDetails,json_extract(c.details,'$.returnToStart') AS roundTrip FROM notices n LEFT JOIN notice_capacity c ON c.notice_id=n.id LEFT JOIN notice_places p ON p.id=n.id AND p.owner=n.owner WHERE n.owner=? ORDER BY n.rowid DESC LIMIT 50").bind(owner).all();
+  const mine=await env.DB.prepare("SELECT n.id,n.kind,n.origin,n.destination,n.detail,n.starts,n.ends,COALESCE((SELECT phase FROM notice_phases WHERE id=n.id),'publicado') AS phase,p.places,c.details AS ownDetails,json_extract(c.details,'$.returnToStart') AS roundTrip FROM notices n LEFT JOIN notice_capacity c ON c.notice_id=n.id LEFT JOIN notice_places p ON p.id=n.id AND p.owner=n.owner WHERE n.owner=? ORDER BY n.rowid DESC").bind(owner).all();
   // Opposite roles, direction, overlapping time windows, and enough weight capacity.
   // This is a shortlist; package dimensions and exact stop timing still need validation.
   await ensureBookings(env.DB);
@@ -146,6 +151,8 @@ export async function notices(request,env){
     AND NOT EXISTS(SELECT 1 FROM notice_phases WHERE id IN (a.id,b.id) AND phase IN ('cancelado','finalizado','en curso'))
     AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=CASE WHEN a.kind='pedido' THEN a.id ELSE b.id END
       AND state NOT IN ('rechazado','vencido','cancelado','liberado') AND (trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END OR state NOT IN ('negociación','pendiente de confirmación')))
+    AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=CASE WHEN a.kind='pedido' THEN a.id ELSE b.id END
+      AND trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END AND state='rechazado' AND event<>'Asignado a otro viajante')
     AND a.owner=? ORDER BY b.starts`).bind(Date.now(),owner).all();
   const policy=await currentPolicy(env.DB),radius=policy.corridorKm;
   const official=new Map(policy.jurisdictions.map(label=>[town(label),label]));
@@ -203,5 +210,5 @@ export async function notices(request,env){
     const legacyCargo=notice.kind==='pedido'&&logistics&&!logistics.cargo?{categories:cargoClasses,conditions:cargoConditions}:null;
     return {...notice,legacyCargo,neighborHome:logistics?.neighborHome??null,context:logistics?.context??{},displayState:displayState(notice),corridorRadiusKm:radius,endpoints:places?JSON.parse(places):null,geometry:logistics?.baseGeometry??null,
       points:notice.kind==='oferta'?[logistics?.tripStart,logistics?.personalDestination]:[logistics?.pickup,logistics?.delivery]};
-  }),matches:shortlist.slice(0,200)},{headers:{'Cache-Control':'no-store'}});
+  }),matches:shortlist},{headers:{'Cache-Control':'no-store'}});
 }

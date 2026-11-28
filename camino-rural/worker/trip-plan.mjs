@@ -3,6 +3,19 @@ import {logisticsRoute} from './planner.mjs';
 
 // El plano completo contiene accesos privados de varios vecinos. El viajante
 // ve todas las paradas; cada vecino recibe únicamente las propias y su ETA.
+export function sharedPickups(stops,orders){
+  const result=[],byId=new Map(orders.map(o=>[o.id,o.detail]));
+  for(const stop of stops){
+    if(!stop.label.startsWith('Retiro')){result.push(stop);continue;}
+    const item={orderId:stop.orderId,detail:byId.get(stop.orderId),arrival:stop.arrival};
+    const last=result.at(-1);
+    // Visitas consecutivas al mismo acceso comparten una parada física.
+    // Se conserva la hora individual si el comercio tiene ventanas distintas.
+    if(last?.items&&last.point.every((v,i)=>v===stop.point[i]))last.items.push(item);
+    else result.push({...stop,items:[item]});
+  }
+  return result;
+}
 export async function tripPlanApi(request,env){
   const owner=request.headers.get('X-Notebook'),url=new URL(request.url),id=url.searchParams.get('trip');
   if(request.method!=='GET'||!owner||!id)return bookingError('Consulta de recorrido inválida.');
@@ -33,6 +46,6 @@ export async function tripPlanApi(request,env){
   }
   const kg=orders.reduce((n,o)=>n+o.kg,0),volume=orders.reduce((n,o)=>n+o.volume,0);
   const income=rows.filter(b=>activeLoads.includes(b.state)||['entregado','finalizado'].includes(b.state)).reduce((n,b)=>n+b.amount,0);
-  return bookingResult({...plan,corridorRadiusKm:(await currentPolicy(db)).corridorKm,baseGeometry:trip.baseGeometry,minimum:trip.minimumFee,income,usedKg:kg,totalKg:trip.kg,usedVolume:volume,totalVolume:trip.volume});
+  return bookingResult({...plan,stops:sharedPickups(plan.stops,orders),corridorRadiusKm:(await currentPolicy(db)).corridorKm,baseGeometry:trip.baseGeometry,minimum:trip.minimumFee,income,usedKg:kg,totalKg:trip.kg,usedVolume:volume,totalVolume:trip.volume});
 }
 import {roadRoute} from './routes.mjs';

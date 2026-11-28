@@ -292,6 +292,14 @@ async function loadBoard(notice){
     if(matches.length)row.append(group);
     if(!matches.length&&own.displayState==='buscando pedidos')row.append(' · Sin coincidencias por ahora.');
     list.append(row);
+    // Se verifican los candidatos uno a uno para mostrar el precio o el
+    // motivo de indisponibilidad sin bloquear la publicación del aviso.
+    void (async()=>{
+      for(const candidate of candidates){
+        if(!row.isConnected)return;
+        try{await candidate.consult();}catch(error){candidate.parent.lastElementChild.append(document.createTextNode(error.message));}
+      }
+    })();
   }
   if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
   if(!data.mine.length)list.textContent='Todavía no publicaste avisos desde este navegador.';
@@ -375,7 +383,10 @@ el('publish').onclick=async()=>{
   pending.alias=alias;
   pending.logisticsConfirmed=true;
   if(pending.kind==='pedido' && pending.estimate)pending.estimateConfirmed=true;
-  if(pending.kind==='oferta')pending.returnToStart=el('return-to-start').checked;
+  if(pending.kind==='oferta'){
+    pending.returnToStart=el('return-to-start').checked;
+    pending.returnStart=pending.returnToStart?el('return-start').value:null;
+  }
   pending.endpoints=endpoints;
   el('publish').disabled=true;
   try{await loadBoard(pending);localStorage.setItem('camino.alias',alias);pending=null;el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;el('summary').textContent='Aviso guardado. Podés volver para consultar nuevas coincidencias.';}
@@ -416,7 +427,10 @@ function prepareEndpoints(data){
   const trip=data.kind==='oferta';
   const labels=trip?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
   el('point-legend').textContent=trip?'Tu recorrido previsto':'Recorrido del objeto';
-  el('return-leg').hidden=!trip;el('return-to-start').checked=false;
+  el('return-leg').hidden=!trip;el('return-to-start').checked=trip&&data.returnToStart===true;
+  el('return-start').value=data.returnStart||'';
+  el('return-to-start').onchange=()=>{el('return-time').hidden=!trip||!el('return-to-start').checked;};
+  el('return-to-start').onchange();
   for(const [index,key] of ['origin','destination'].entries()){
     el(key+'-label').textContent=labels[index];
     el(key+'-option').textContent=labels[index];
@@ -452,6 +466,30 @@ function prepareEndpoints(data){
     delete pickup.point;
   }
   el('pin-target').value='origin';
+  el('address-query').value='';
+  const choices=el('address-options'),draft=pending;
+  choices.replaceChildren();
+  let search=0;
+  function clearSearch(){search++;choices.replaceChildren();}
+  selector.onchange=clearSearch;el('address-query').oninput=clearSearch;
+  el('find-address').onclick=async()=>{
+    clearSearch();
+    const query=el('address-query').value.trim(),key=selector.value,token=search;
+    if(!query)return;
+    const current=()=>draft===pending&&token===search&&selector.value===key;
+    try{
+      const response=await fetch('/api/address?q='+encodeURIComponent(query));
+      if(!response.ok)throw Error('El buscador no está disponible. Podés marcar el acceso en el mapa.');
+      const rows=await response.json();
+      if(!current())return;
+      choices.textContent=rows.length?'Elegí el punto y revisá el marcador.':'Sin coincidencias. Podés marcar la tranquera en el mapa.';
+      for(const row of rows){
+        const button=document.createElement('button');button.textContent=row.label;
+        button.onclick=()=>{if(current()){setNoticePoint(key,...row.point);noticeMap?.setView(row.point,16);clearSearch();}};
+        choices.append(button);
+      }
+    }catch(e){if(current())choices.textContent=e.message;}
+  };
   if(window.L){
     if(!noticeMap){
       // Mapa privado de publicación. Editar aquí jamás mueve los puntos

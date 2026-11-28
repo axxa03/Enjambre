@@ -1,8 +1,8 @@
 import {cargoClasses} from './cargo.mjs';
-// Configuración manual identificada. Los factores geográficos quedan
-// registrados para administración hasta definir su segmentación definitiva.
+// Los importes iniciales son ficticios. Administración identifica por combustible
+// el precio de referencia nacional o local y la fecha de su relevamiento.
 export const demoPolicy={
-  fuelPrices:{gasoil:1000,nafta:1000},fuelReferences:{},restrictionFees:{},fuelSource:'manual',baseMultiplier:1,zoneFactors:{inside:2,outside:4,delivery:3},
+  fuelPrices:{gasoil:1000,nafta:1000},fuelReferences:Object.fromEntries(['gasoil','nafta'].map(fuel=>[fuel,{fuel,price:1000,scope:'ejemplo',date:'2026-11-28',source:'Demo Camino Rural',manual:true}])) ,restrictionFees:{},fuelSource:'manual',baseMultiplier:1,zoneFactors:{inside:2,outside:4,delivery:3},
   perKg:0,perM3:0,occupationFee:0,minimum:0,surcharge:0,loadConsumptionFactor:0,
   urgency:{Normal:1},negotiationMinutes:20,corridorKm:2,jurisdictions:[],prohibitedCargo:[]
 };
@@ -24,6 +24,12 @@ export function validatePolicy(p){
       (ref.scope==='promedio nacional'&&!/^https:\/\/(www\.)?naftas\.com\.ar\/?$/.test(ref.source))||
       (ref.scope!=='ejemplo'||ref.date!=null)&&!/^\d{4}-\d{2}-\d{2}$/.test(ref.date)||ref.manual!==true)throw Error('Revisá fuente, fecha y alcance del combustible.');
     refs[fuel]={...ref,fuel,price};
+  }
+  for(const ref of Object.values(refs)){
+    if(ref.date!=null){
+      const time=Date.parse(ref.date+'T00:00:00Z');
+      if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==ref.date)throw Error('Fecha de combustible inválida.');
+    }
   }
   if(!map(p.restrictionFees??{},amount))throw Error('Recargos por restricción inválidos.');
   return {...p,fuelReferences:refs,restrictionFees:p.restrictionFees??{},corridorKm:2,negotiationMinutes:20,prohibitedCargo:p.prohibitedCargo??[]};

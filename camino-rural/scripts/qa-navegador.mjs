@@ -32,6 +32,8 @@ globalThis.fetch=async(uri,opts)=>{
     else throw Error('Consulta inesperada');
     return Response.json({choices:[{message:{content:JSON.stringify(data)},finish_reason:'stop'}]});
   }
+  if(url.hostname==='nominatim.openstreetmap.org')return Response.json([
+    {display_name:'Acceso norte',lat:'-32.05',lon:'-61.02'},{display_name:'Acceso sur',lat:'-32.06',lon:'-61.03'}]);
   assert.equal(url.hostname,'rutas.invalid');
   const coords=url.pathname.split('/').at(-1).split(';').map(s=>s.split(',').map(Number));
   if(url.pathname.startsWith('/table/')){
@@ -83,15 +85,31 @@ try{
       await page.locator('#gps-'+key).click();
       await page.waitForFunction(({key,latitude})=>document.getElementById('point-'+key).value.includes(String(latitude)),{key,latitude});
     }
+    if(prompt==='Enviar caja'){
+      await page.locator('#pin-target').selectOption('destination');
+      await page.locator('#address-query').fill('Tranquera de prueba');
+      await click(page,'Buscar dirección');
+      await page.getByRole('button',{name:'Acceso sur'}).waitFor();
+      await click(page,'Acceso norte');
+      await page.locator('#point-destination').fill('Tranquera verde frente al molino');
+    }
     await page.locator('#confirm-points').check();await page.locator('#publish').click();
     await page.getByText(/Aviso guardado/).waitFor();
   }
   await publish(driver,'Ofrecer viaje','Viajante QA',[[-32,-61],[-32.1,-61]]);
+  // El dueño puede corregir su viaje antes de abrir la negociación.
+  // Recargar la página prueba la persistencia de la edición en el Worker.
+  await driver.getByText(/Gestionar aviso · publicado/).click();
+  await driver.getByLabel('Descripción',{exact:true}).fill('Viaje QA corregido');
+  await click(driver,'Guardar cambios');
+  await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
+  await driver.reload();
+  await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
   await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.05,-61.02]]);
-  await click(neighbor,'Consultar oferta de transporte');
+  await neighbor.getByText(/Responde el vecino antes de/).waitFor();
   await neighbor.getByLabel('Plazo de respuesta (minutos)').fill('20');
   await neighbor.getByLabel('Mi propuesta de transporte ($, opcional)').fill('300');
-  await click(neighbor,'Solicitar al viajante');
+  await click(neighbor,'Enviar contraoferta');
   await neighbor.locator('#operations h3').filter({hasText:'negociación'}).waitFor();
   await driver.locator('#refresh').click();await click(driver,'Aceptar precio');
   await driver.getByLabel('Verifiqué el bulto, el encaje y las restricciones').check();

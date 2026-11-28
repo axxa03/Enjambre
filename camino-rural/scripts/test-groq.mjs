@@ -10,6 +10,8 @@ const completion=(text,finish_reason='stop')=>Response.json({choices:[{message:{
 async function run(responses){
   const calls=[];
   globalThis.fetch=async(url,options)=>{
+    // Workers throws before sending a request with redirect: 'error'.
+    if(options.redirect!=='manual')throw new TypeError('Unsupported redirect mode');
     calls.push(JSON.parse(options.body));
     const next=responses.shift();if(next instanceof Error)throw next;return next;
   };
@@ -22,7 +24,7 @@ try{
   assert.equal(result.calls[0].reasoning_effort,'high');
   assert.equal(result.calls[0].reasoning_format,'hidden');
   assert.equal(result.calls[0].messages.at(-1).model,undefined);
-  for(const failure of [new Response('',{status:429}),new Response('',{status:503}),new Response('',{status:404}),completion(''),completion('incompleta','length'),new Error('timeout')]){
+  for(const failure of [Response.redirect('https://other.example/',307),new Response('',{status:429}),new Response('',{status:503}),new Response('',{status:404}),completion(''),completion('incompleta','length'),new Error('timeout')]){
     result=await run([failure,completion('Respuesta de respaldo')]);
     assert.equal(result.status,200);assert.equal(result.data.model,fallback);
     assert.deepEqual(result.calls.map(c=>c.model),[primary,fallback]);

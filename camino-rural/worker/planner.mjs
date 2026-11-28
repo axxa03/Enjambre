@@ -15,6 +15,7 @@ function scheduleStops(stops,matrix,start,end){
     arrivals.push(instant);
     instant+=(stops[i].serviceMinutes??0)*60000;
     if(instant>Math.min(stops[i].closes??end,end))return null;
+    instant=Math.max(instant,stops[i].departure??instant);
     meters+=distance;
   }
   return {stops,arrivals,meters,finishedAt:instant};
@@ -50,7 +51,7 @@ export async function logisticsRoute(trip,orders,env){
     if(!index.has(key)){index.set(key,coords.length);coords.push(point);}
     return {index:index.get(key),label,point,...extra};
   }
-  const base=[stop(trip.tripStart,'Salida'),stop(trip.personalDestination,'Destino personal')];
+  const base=[stop(trip.tripStart,'Salida'),stop(trip.personalDestination,'Destino personal',{departure:trip.returnStarts,closes:trip.returnStarts??trip.ends})];
   if(trip.returnToStart)base.push(stop(trip.tripStart,'Regreso'));
   const grouped=orders.map(o=>[
     ...(o.pickups??[{point:o.pickup}]).map(p=>stop(p.point,p.name?'Retiro · '+p.name:'Retiro',{orderId:o.id,hours:p.hours,opens:Math.max(p.opens??o.starts,o.starts),closes:Math.min(p.closes??o.ends,o.ends),serviceMinutes:p.serviceMinutes??0})),
@@ -66,8 +67,8 @@ export async function logisticsRoute(trip,orders,env){
   const original=planStops(base,[],matrix,trip.starts,trip.ends);
   const existing=planStops(base,grouped.slice(0,-1),matrix,trip.starts,trip.ends);
   const modified=planStops(base,grouped,matrix,trip.starts,trip.ends);
-  // Solo el incremento respecto al conjunto previo se usa en la estimación.
-  // La fórmula definitiva de redistribución entre vecinos sigue configurable.
+  // El incremento marginal describe el plan operativo. La tarifa se calcula
+  // por separado contra la ruta personal en individualDistance.
   return {originalMeters:original.meters,modifiedMeters:modified.meters,extraMeters:Math.max(0,modified.meters-original.meters),
     marginalMeters:Math.max(0,modified.meters-existing.meters),durationMinutes:(modified.finishedAt-trip.starts)/60000,
     stops:modified.stops.map((s,i)=>({label:s.label,point:s.point,orderId:s.orderId,arrival:modified.arrivals[i]}))};

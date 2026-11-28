@@ -9,7 +9,10 @@ export async function adminApi(request,env){
   const db=env.DB;await ensureBookings(db);
   if(request.method==='POST'){
     let policy;
-    try{policy=validatePolicy(await request.json());}catch(e){return bookingError(e.message);}
+    try{const input=await request.json();
+      input.fuelReferences??={};
+      for(const type of Object.keys(input.fuelPrices??{}))input.fuelReferences[type]??={scope:'ejemplo',source:'Carga manual de ejemplo',date:new Date().toISOString().slice(0,10),manual:true};
+      policy=validatePolicy(input);}catch(e){return bookingError(e.message);}
     const value=JSON.stringify(policy);
     await db.batch([db.prepare('INSERT INTO logistics_policy VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').bind(value),
       db.prepare('INSERT INTO policy_events(at,value) VALUES(?,?)').bind(Date.now(),value)]);

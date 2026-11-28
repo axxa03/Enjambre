@@ -16,6 +16,8 @@ const bookingSchema=[
   "CREATE UNIQUE INDEX IF NOT EXISTS assigned_shipment ON bookings(shipment) WHERE state NOT IN ('rechazado','vencido','cancelado','liberado','negociación','pendiente de confirmación')",
   "CREATE UNIQUE INDEX IF NOT EXISTS open_pair ON bookings(trip,shipment) WHERE state NOT IN ('rechazado','vencido','cancelado','liberado')",
   'DROP INDEX IF EXISTS one_active_shipment',
+  'CREATE TABLE IF NOT EXISTS visible_quotes(trip TEXT NOT NULL,shipment TEXT NOT NULL,available REAL NOT NULL,expires REAL NOT NULL,value TEXT NOT NULL,PRIMARY KEY(trip,shipment))',
+  'CREATE TABLE IF NOT EXISTS initial_quotes(booking TEXT PRIMARY KEY,value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS response_terms(booking TEXT PRIMARY KEY,minutes INTEGER NOT NULL,requested INTEGER)',
   'CREATE TABLE IF NOT EXISTS proposal_deadlines(action_id TEXT PRIMARY KEY,expires REAL NOT NULL,proposer TEXT NOT NULL)',
   ...['INSERT','UPDATE'].map(action=>`CREATE TRIGGER IF NOT EXISTS turn_deadline_${action} AFTER ${action} ON bookings BEGIN
@@ -171,22 +173,33 @@ export async function bookingApi(request,env){
       const trip=await noticeRecord(db,input.trip),order=await noticeRecord(db,input.shipment);
       if(order.owner!==owner)return bookingError('Solo el titular puede solicitar esta oferta.',403);
       const [selected]=await bookingRows(db,"SELECT id FROM bookings WHERE shipment=? AND state NOT IN ('rechazado','vencido','cancelado','liberado') AND (trip=? OR state NOT IN ('negociación','pendiente de confirmación'))",order.id,trip.id);
+      const [declined]=await bookingRows(db,"SELECT id FROM bookings WHERE shipment=? AND trip=? AND state='rechazado' AND event<>'Asignado a otro viajante'",order.id,trip.id);
+      if(declined)return bookingError('Esta oferta fue rechazada.',409);
       if(selected)return bookingError('El pedido ya tiene una oferta seleccionada.',409);
       let assessment;
       try{assessment=await assess(db,env,trip,order,policy);}catch(e){
         await db.prepare('INSERT INTO matching_errors(trip,shipment,message,at) VALUES(?,?,?,?)').bind(trip.id,order.id,e.message,now).run();throw e;
       }
-      const {quote,individual:plan,minimum,income}=assessment;
-      if(input.action==='consultar')return bookingResult({quote,
+      const {individual:plan,minimum,income}=assessment;
+      // La primera consulta vuelve visible el precio. Recargar el panel no
+      // modifica su importe ni extiende el turno del vecino.
+      const issued=Date.now();
+      await db.prepare('INSERT OR IGNORE INTO visible_quotes VALUES(?,?,?,?,?)').bind(trip.id,order.id,issued,issued+20*60000,JSON.stringify(assessment.quote)).run();
+      const [visible]=await bookingRows(db,'SELECT * FROM visible_quotes WHERE trip=? AND shipment=?',trip.id,order.id);
+      if(!visible||visible.expires<=Date.now())return bookingError('Venció esta oferta inicial. Podés continuar con otros viajantes.',409);
+      const quote=JSON.parse(visible.value);
+      if(input.action==='consultar')return bookingResult({quote,expires:visible.expires,
         // El vecino compara su propia entrega. La recaudación, las paradas y
         // los horarios de otros participantes siguen dentro del servidor.
         deliveryAt:plan.stops.find(s=>s.orderId===order.id&&s.label==='Entrega')?.arrival,
         meetsMinimum:quote.amount==null?null:income+quote.amount>=minimum,
-        durationMinutes:plan.durationMinutes,extraKm:plan.marginalMeters/1000,
+        durationMinutes:plan.durationMinutes,extraKm:quote.distances?(quote.distances.inside+quote.distances.outside+quote.distances.delivery)/1000:plan.marginalMeters/1000,
         conditions:['El viajante debe verificar el encaje y aceptar el pedido.',...(order.partiallyDeclared?['Contenido parcialmente declarado. El viajante debe aceptar expresamente.']:[]),...(order.pickups??[]).filter(p=>p.merchant&&!p.hoursConfirmed).map(p=>'Horario sin confirmar: '+p.name),...(trip.vehicle.restrictions??[])]});
-      if(!Number.isSafeInteger(input.waitMinutes)||input.waitMinutes<20)throw Error('El plazo mínimo es de 20 minutos.');
+      if(input.waitMinutes===undefined)input.waitMinutes=20;
+      if(!Number.isSafeInteger(input.waitMinutes)||input.waitMinutes<20||!Number.isSafeInteger(Date.now()+input.waitMinutes*60000))throw Error('El plazo mínimo es de 20 minutos.');
       const proposed=input.proposal!=null;
       const amount=proposed?input.proposal:quote.amount;
+      if(input.expectedAmount!=null&&quote.amount!==input.expectedAmount)return bookingError('La tarifa cambió. Consultá nuevamente la oferta.',409);
       if(!positiveMoney(amount))throw Error('Indicá una propuesta de transporte o configurá la tarifa inicial.');
       const availableAt=Date.now(),expires=availableAt+20*60000,id=crypto.randomUUID();
       const state=input.action==='descartar'?'rechazado':proposed?'negociación':'pendiente de confirmación';
@@ -194,8 +207,10 @@ export async function bookingApi(request,env){
         SELECT ?,?,?,?,?,?,1,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notice_phases WHERE id IN (?,?) AND phase IN ('en curso','cancelado','finalizado'))
         AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)
         AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=? AND state NOT IN ('negociación','pendiente de confirmación','rechazado','cancelado','liberado','vencido'))
-        AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)`).bind(id,trip.id,order.id,trip.owner,owner,state,expires,amount,proposed?'vecino':'sistema',state==='rechazado'?'Oferta inicial rechazada':'Oferta seleccionada por el vecino',availableAt,input.actionId,trip.id,order.id,trip.id,trip.starts,trip.ends,order.id,order.id,order.starts,order.ends);
-      const [inserted]=await db.batch([insert,db.prepare('INSERT INTO response_terms SELECT id,20,? FROM bookings WHERE id=?').bind(input.waitMinutes>20?input.waitMinutes:null,id)]);
+        AND EXISTS(SELECT 1 FROM visible_quotes WHERE trip=? AND shipment=? AND expires>?)
+        AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)`).bind(id,trip.id,order.id,trip.owner,owner,state,expires,amount,proposed?'vecino':'sistema',state==='rechazado'?'Oferta inicial rechazada':'Oferta seleccionada por el vecino',availableAt,input.actionId,trip.id,order.id,trip.id,trip.starts,trip.ends,order.id,trip.id,order.id,availableAt,order.id,order.starts,order.ends);
+      const [inserted]=await db.batch([insert,db.prepare("INSERT INTO initial_quotes SELECT id,? FROM bookings WHERE id=?").bind(JSON.stringify({...quote,available:visible.available,expires:visible.expires}),id),
+        db.prepare('DELETE FROM visible_quotes WHERE trip=? AND shipment=? AND EXISTS(SELECT 1 FROM bookings WHERE id=?)').bind(trip.id,order.id,id),db.prepare('INSERT INTO response_terms SELECT id,20,? FROM bookings WHERE id=?').bind(input.waitMinutes>20?input.waitMinutes:null,id)]);
       if(!(inserted.meta?.changes??inserted.changes))return bookingError('El viaje o el pedido cambió. Actualizá la oferta.',409);
     }else{
       const [b]=await bookingRows(db,'SELECT * FROM bookings WHERE id=? AND (driver=? OR neighbor=?)',input.id,owner,owner);
@@ -272,15 +287,16 @@ export async function bookingApi(request,env){
         }
       }
       if(!validatePhoto(input.photo)||(input.photo&&!['retirar','entregar','incidencia'].includes(input.action)))throw Error('Comprobante fotográfico inválido.');
-      const changedAt=Date.now();
       const [terms]=await bookingRows(db,'SELECT * FROM response_terms WHERE booking=?',b.id);
       const agreed=input.acceptLonger===true&&role==='viajante'&&terms?.requested?terms.requested:terms?.minutes??20;
       const newTurn=['proponer','acordar'].includes(input.action);
+      const changedAt=Date.now();
       const expires=newTurn?changedAt+agreed*60000:b.expires;
       const update=db.prepare(`UPDATE bookings SET expires=?,state=?,amount=?,sector=?,plan=?,delivery_code=?,proposer=?,event=?,updated=?,action_id=?,version=version+1
         WHERE id=? AND version=? AND (? IS NULL OR ?=(SELECT SUM(version) FROM bookings WHERE trip=?))
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM notices WHERE id=bookings.trip AND starts>?))
         AND (state NOT IN ('negociación','pendiente de confirmación') OR expires>?)`)
-        .bind(expires,state,amount,sector,plan,code,proposer,event,changedAt,input.actionId,b.id,b.version,revision,revision,b.trip,changedAt);
+        .bind(expires,state,amount,sector,plan,code,proposer,event,changedAt,input.actionId,b.id,b.version,revision,revision,b.trip,revision,changedAt,changedAt);
       const writes=[update];
       if(newTurn&&agreed===terms?.requested)writes.push(db.prepare('UPDATE response_terms SET minutes=?,requested=NULL WHERE booking=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)').bind(agreed,b.id,b.id,input.actionId));
       // El cierre de competidores y la reserva del ganador comparten transacción.
@@ -289,7 +305,7 @@ export async function bookingApi(request,env){
       if(input.action==='reprogramar')writes.push(db.prepare(`INSERT INTO reschedules SELECT id,?,? FROM bookings WHERE id=? AND action_id=?
         ON CONFLICT(booking) DO UPDATE SET trip=excluded.trip,proposed_at=excluded.proposed_at`).bind(alternate.id,changedAt,b.id,input.actionId));
       if(input.action==='aceptar reprogramación'){
-        const expires=Math.min(alternate.starts,changedAt+Math.min(input.waitMinutes,policy.negotiationMinutes)*60000);
+        const expires=changedAt+20*60000;
         // Liberar el original y crear el pendiente se confirman juntos. El
         // índice de pedido activo excluye dos asignaciones en simultáneo.
         writes.push(db.prepare(`INSERT INTO bookings(id,trip,shipment,driver,neighbor,state,version,expires,amount,proposer,event,updated,action_id)

@@ -22,6 +22,7 @@ export default {async fetch(request,env){
  if(path==='/api/trip-plan')return tripPlanApi(request,env);
  if(path==='/api/bookings')return bookingApi(request,env);
  if(path==='/operations.js')return new Response(${JSON.stringify(read('public/operations.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
+ if(path==='/api/address')return addressSearch(request,env);
  if(path==='/api/route')return roadRoute(request,env);
  if(path==='/api/vehicles')return vehicles(request,env);
  if(path==='/api/notices')return notices(request,env);

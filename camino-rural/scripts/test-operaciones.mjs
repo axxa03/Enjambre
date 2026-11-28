@@ -23,7 +23,7 @@ globalThis.fetch=async uri=>{
     const distances=coords.map(a=>coords.map(b=>Math.round(Math.hypot(a[0]-b[0],a[1]-b[1])*100000)));
     return Response.json({code:'Ok',distances,durations:distances.map(row=>row.map(m=>m/10))});
   }
-  return Response.json({code:'Ok',routes:[{distance:1200,duration:120,geometry:{type:'LineString',coordinates:coords}}]});
+  return Response.json({code:'Ok',routes:[{distance:coords.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-coords[i][0],p[1]-coords[i][1])*100000,0),duration:120,geometry:{type:'LineString',coordinates:coords}}]});
 };
 async function call(path,owner,input,status=200,admin){
   const response=await worker.fetch(new Request('https://demo'+path,{method:input?'POST':'GET',headers:{'X-Notebook':owner,Authorization:'Bearer '+(admin??''),'Content-Type':'application/json'},body:input?JSON.stringify(input):undefined}),env);
@@ -187,5 +187,72 @@ try{
   await cmd(driver,{...confirmCargo,acceptPartial:true},400);
   await call('/api/admin',driver,{...protectedPolicy,prohibitedCargo:[]},200,env.LOGISTICS_ADMIN_TOKEN);
   await cmd(driver,{...confirmCargo,acceptPartial:true});
+  // Dos perfiles independientes negocian el mismo bulto sin reservar espacio.
+  const driverB=crypto.randomUUID(),vehicleB=crypto.randomUUID();
+  await call('/api/vehicles',driverB,{id:vehicleB,vehicle:truck});
+  const raceTrips=[{...trip,id:crypto.randomUUID()},{...trip,id:crypto.randomUUID(),vehicleId:vehicleB}];
+  await call('/api/notices',driver,raceTrips[0]);await call('/api/notices',driverB,raceTrips[1]);
+  const raceOrder={...order,id:crypto.randomUUID(),kg:3,endpoints:['Veterinaria','Tranquera verde frente al molino']};
+  await call('/api/notices',neighbor,raceOrder);
+  const first={trip:raceTrips[0].id,shipment:raceOrder.id},second={...first,trip:raceTrips[1].id};
+  await cmd(neighbor,{...first,action:'seleccionar',waitMinutes:15},400);
+  const begin=async(ids,waitMinutes)=> (await cmd(neighbor,{...ids,action:'seleccionar',proposal:200,waitMinutes})).deals.find(b=>b.trip===ids.trip&&b.shipment===ids.shipment&&b.state==='negociación');
+  const a=await begin(first,20),b=await begin(second,45);
+  now+=6*60000;
+  async function reply(owner,deal,action,input={}){
+    return (await cmd(owner,{id:deal.id,version:deal.version,action,...input})).deals.find(d=>d.id===deal.id);
+  }
+  const counterA=await reply(driver,a,'proponer',{amount:210});
+  assert.equal(counterA.expires,now+20*60000);
+  const counterB=await reply(driverB,b,'proponer',{amount:220,acceptLonger:true});
+  assert.equal(counterB.expires,now+45*60000);
+  now+=20*60000;
+  const expired=(await call('/api/bookings',neighbor)).deals;
+  assert.equal(expired.find(d=>d.id===a.id).state,'vencido');
+  assert.equal(expired.find(d=>d.id===b.id).state,'negociación');
+  const readyA=await reply(driver,await begin(first,20),'acordar');
+  const readyB=await reply(neighbor,counterB,'acordar');
+  const compete=(owner,deal)=>worker.fetch(new Request('https://demo/api/bookings',{method:'POST',headers:{'X-Notebook':owner},body:JSON.stringify({id:deal.id,version:deal.version,action:'confirmar',actionId:crypto.randomUUID(),acceptRestrictions:true})}),env);
+  const outcomes=await Promise.all([compete(driver,readyA),compete(driverB,readyB)]);
+  assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409]);
+  const loads=await Promise.all(raceTrips.map((t,i)=>call('/api/trip-plan?trip='+t.id,i?driverB:driver)));
+  assert.deepEqual(loads.map(p=>p.usedKg).sort(),[0,3]);
+  const winner=loads.findIndex(p=>p.usedKg===3),host=winner?driverB:driver,won=raceTrips[winner];
+  const quoteRows=sqlite.prepare('SELECT value FROM initial_quotes JOIN bookings ON bookings.id=initial_quotes.booking WHERE shipment=?').all(raceOrder.id);
+  assert.ok(quoteRows.every(r=>{const q=JSON.parse(r.value);return q.expires-q.available===20*60000&&q.fuelReference.manual;}));
+  const agreed=(await call('/api/bookings',neighbor)).deals.find(d=>d.shipment===raceOrder.id&&d.state==='confirmado').amount;
+  for(let i=0;i<2;i++){
+    const another={...raceOrder,id:crypto.randomUUID(),detail:'Caja '+i};
+    await call('/api/notices',neighbor,another);
+    const ids={trip:won.id,shipment:another.id};
+    const estimate=await cmd(neighbor,{...ids,action:'consultar'});
+    const deal=(await cmd(neighbor,{...ids,action:'seleccionar'})).deals.find(d=>d.shipment===another.id);
+    assert.equal(deal.amount,estimate.quote.amount);
+    await reply(host,deal,'confirmar',{acceptRestrictions:true});
+  }
+  const joined=await call('/api/trip-plan?trip='+won.id,host);
+  assert.equal(joined.stops.filter(s=>s.items).length,1);
+  assert.equal(joined.stops.find(s=>s.items).items.length,3);
+  assert.equal((await call('/api/bookings',host)).deals.find(d=>d.shipment===raceOrder.id&&d.state==='confirmado').amount,agreed);
+  // Son pedidos distintos: el índice de asignación por bulto no protege
+  // el último espacio del viaje. Ambos compradores ven capacidad antes
+  // de confirmar y sólo una confirmación puede consumir esos 30 kg.
+  const lastSpace={...trip,id:crypto.randomUUID()};
+  await call('/api/notices',driver,lastSpace);
+  const pendingSpace=[];
+  for(const customer of [neighbor,third]){
+    const parcel={...order,id:crypto.randomUUID(),kg:30};
+    await call('/api/notices',customer,parcel);
+    const board=await cmd(customer,{action:'seleccionar',trip:lastSpace.id,shipment:parcel.id,waitMinutes:20});
+    pendingSpace.push(board.deals.find(deal=>deal.shipment===parcel.id));
+  }
+  const attempts=await Promise.all(pendingSpace.map(deal=>compete(driver,deal)));
+  assert.deepEqual(attempts.map(response=>response.status).sort(),[200,409]);
+  const occupied=await call('/api/trip-plan?trip='+lastSpace.id,driver);
+  assert.equal(occupied.usedKg,30);
+  const declined=pendingSpace[attempts.findIndex(r=>r.status===409)];
+  await cmd(driver,{action:'confirmar',id:declined.id,version:declined.version,acceptRestrictions:true},400);
+  assert.equal((await call('/api/trip-plan?trip='+lastSpace.id,driver)).usedKg,30);
   console.log('Worker completo: oferta, acuerdo, confirmación, capacidad, plazos, código, liquidación, historial privado y administración verificados.');
 }finally{globalThis.fetch=originalFetch;Date.now=originalNow;sqlite.close();}
+

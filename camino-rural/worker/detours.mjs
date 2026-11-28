@@ -4,7 +4,7 @@
 function corridorFraction(a,b,line){
   const sy=111195,sx=sy*Math.cos((a[1]+b[1])*Math.PI/360);
   const dx=(b[0]-a[0])*sx,dy=(b[1]-a[1])*sy;
-  const intervals=[],radius=2000,dd=dx*dx+dy*dy;
+  const intervals=[],radius=2000+1e-8,dd=dx*dx+dy*dy;
   if(!dd)return 1;
   function add(lo,hi){lo=Math.max(0,lo);hi=Math.min(1,hi);if(lo<hi)intervals.push([lo,hi]);}
   function circle(x,y){
@@ -21,6 +21,10 @@ function corridorFraction(a,b,line){
     const x=(line[i-1][0]-a[0])*sx,y=(line[i-1][1]-a[1])*sy;
     const u=(line[i][0]-line[i-1][0])*sx,v=(line[i][1]-line[i-1][1])*sy;
     const len=Math.hypot(u,v);
+    // Caminos argentinos largos contienen miles de aristas. Evitamos crear
+    // intervalos si las cajas proyectadas están a más de un radio entre sí.
+    if(Math.min(x,x+u)>Math.max(0,dx)+radius||Math.max(x,x+u)<Math.min(0,dx)-radius||
+       Math.min(y,y+v)>Math.max(0,dy)+radius||Math.max(y,y+v)<Math.min(0,dy)-radius)continue;
     circle(x,y);circle(x+u,y+v);
     if(!len)continue;
     const along=band(-(x*u+y*v)/len,(dx*u+dy*v)/len,0,len);
@@ -68,3 +72,4 @@ export async function individualDistance(trip,plan,env){
   const outside=Math.min(pickupExtra,outsideMeters(pickup,original.geometry.coordinates));
   return {originalMeters:original.distance,inside:pickupExtra-outside,outside,delivery:extra-pickupExtra};
 }
+

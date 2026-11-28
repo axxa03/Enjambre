@@ -26,10 +26,16 @@
     controls.replaceChildren(node('p',(estimate.quote.amount==null?estimate.quote.condition:'Transporte estimado: $'+estimate.quote.amount)+
       ' · Desvío '+estimate.extraKm.toFixed(2)+' km · Recorrido completo '+Math.ceil(estimate.durationMinutes)+' min'+
       (estimate.deliveryAt!=null?' · Entrega estimada '+time(estimate.deliveryAt):'')));
+    if(estimate.expires)controls.append(node('p','Responde el vecino antes de '+time(estimate.expires)));
     for(const condition of estimate.conditions)controls.append(node('small',condition+' '));
-    const wait=field(controls,'Plazo de respuesta (minutos)','number');wait.min='1';
+    const wait=field(controls,'Plazo de respuesta (minutos)','number');wait.min='20';wait.value='20';
     const amount=field(controls,'Mi propuesta de transporte ($, opcional)','number');amount.min='0';amount.step='0.01';
-    button(controls,'Solicitar al viajante',async()=>{
+    const ref=estimate.quote.fuelReference;
+    if(ref)controls.append(node('p','Base $'+estimate.quote.base.toFixed(2)+' · Adicional por caminos $'+estimate.quote.additional.toFixed(2)+' · '+ref.fuel+' $'+ref.price+'/l · '+ref.scope+' · '+ref.source+' · '+(ref.date??'fecha sin registrar')));
+    button(controls,'Rechazar oferta',async()=>{await api({action:'descartar',...ids,waitMinutes:20});await reloadNotices();});
+    button(controls,'Aceptar oferta',async()=>{await api({action:'seleccionar',...ids,expectedAmount:estimate.quote.amount,waitMinutes:Number(wait.value)});await reloadNotices();});
+    button(controls,'Enviar contraoferta',async()=>{
+      if(!amount.value)throw Error('Ingresá tu precio de transporte.');
       if(!wait.value||Number(wait.value)<=0)throw Error('Indicá cuánto querés esperar.');
       await api({action:'seleccionar',...ids,waitMinutes:Number(wait.value),proposal:amount.value===''?null:Number(amount.value)});
       controls.replaceChildren(node('p','Solicitud enviada.'));await reloadNotices();
@@ -160,7 +166,11 @@
           for(const stop of plan.stops)L.marker(stop.point).addTo(map).bindTooltip(node('span',stop.label));
         }
       }
-      const list=node('ol');for(const stop of plan.stops)list.append(node('li',stop.label+' · '+time(stop.arrival)));
+      const list=node('ol');for(const stop of plan.stops){
+        const row=node('li',stop.label+' · '+time(stop.arrival));
+        for(const item of stop.items??[])row.append(node('div',item.detail+' · '+time(item.arrival)));
+        list.append(row);
+      }
       panel.append(list);
     });
   }
@@ -172,7 +182,7 @@
     if(deal.partiallyDeclared)section.append(node('p','Contenido parcialmente declarado: verificá qué podés transportar antes de aceptar.'));
     if(deal.restrictions?.length)section.append(node('p','Restricciones: '+deal.restrictions.join(', ')));
     if(deal.unknownHours)section.append(node('p','Horarios de comercio pendientes de verificar: '+deal.unknownHours));
-    if(pending)section.append(node('p','Plazo de respuesta: '+time(deal.expires)));
+    if(pending)section.append(node('p','Responde el '+(deal.state==='pendiente de confirmación'||deal.proposer==='vecino'?'viajante':'vecino')+' antes de '+time(deal.expires)));
     if(deal.starts)section.append(node('p','Salida '+time(deal.starts)+' · Cancelación ordinaria hasta '+time(deal.starts-3600000)+' · '+Math.max(0,Math.floor((deal.starts-3600000-Date.now())/60000))+' min restantes.'));
     if(deal.code)section.append(node('p','Código para recibir el pedido: '+deal.code));
     const controls=node('div');controls.className='bar';section.append(controls);
@@ -180,10 +190,11 @@
       await api({action,id:deal.id,version:deal.version,...await values()});await reloadNotices();
     });
     if(pending){
-      if(deal.proposer!==deal.role){
+      if(deal.proposer!==deal.role&&(deal.proposer!=='sistema'||driver)){
+        const longer=driver&&deal.requestedMinutes?field(controls,'Acepto turnos de '+deal.requestedMinutes+' minutos','checkbox'):null;
         const amount=field(controls,'Propuesta ($)','number');amount.step='0.01';
-        act('Proponer precio','proponer',()=>{if(!amount.value)throw Error('Ingresá el monto.');return {amount:Number(amount.value)};});
-        if(deal.state==='negociación')act('Aceptar precio','acordar');
+        act('Proponer precio','proponer',()=>{if(!amount.value)throw Error('Ingresá el monto.');return {amount:Number(amount.value),acceptLonger:longer?.checked===true};});
+        if(deal.state==='negociación')act('Aceptar precio','acordar',()=>({acceptLonger:longer?.checked===true}));
       }
       if(driver&&deal.state==='pendiente de confirmación'){
         const accepted=field(controls,'Verifiqué el bulto, el encaje y las restricciones','checkbox');
@@ -239,7 +250,7 @@
           const message=entry.kind==='match'?'Nueva coincidencia preliminar':'Cambió el recorrido del viaje';
           details.append(node('p',time(entry.at)+' · '+message+(entry.label?' · '+entry.label:'')));continue;
         }
-        const line=node('p',time(entry.at)+' · '+entry.event+' · $'+entry.amount);
+        const line=node('p',time(entry.at)+' · '+entry.event+' · $'+entry.amount+(entry.expires?' · Vencimiento del turno '+time(entry.expires):''));
         if(entry.photo)button(line,'Ver foto',async()=>{
           const response=await fetch('/api/bookings?photo='+encodeURIComponent(entry.photo),{headers:{'X-Notebook':localStorage.getItem('camino.notebook')}});
           if(!response.ok)throw Error('No se pudo cargar el comprobante.');
