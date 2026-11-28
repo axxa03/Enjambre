@@ -157,12 +157,18 @@ function renderChat(){
   }
   container.scrollTop=container.scrollHeight;
 }
+// La misma región anuncia el progreso del chat y el dictado a lectores de pantalla.
+function chatFeedback(text,state='neutral'){
+  const feedback=el('feedback');
+  feedback.dataset.state=state;
+  feedback.textContent=text;
+}
 el('send').onclick=async()=>{
   // El botón y Enter comparten este bloqueo: no enviar durante la restauración
   // del historial ni duplicar una solicitud mientras el servidor responde.
   if(el('send').disabled)return;
   const content=el('draft').value.trim();if(!content)return;
-  el('send').disabled=true;el('feedback').textContent='Consultando…';
+  el('send').disabled=true;chatFeedback('Consultando…','loading');
   try{
     const user={role:'user',content};
     const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
@@ -170,8 +176,8 @@ el('send').onclick=async()=>{
     // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
     if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
     renderChat();
-    el('messages').scrollTop=el('messages').scrollHeight;el('feedback').textContent='';
-  }catch(e){el('feedback').textContent=e.message;}finally{el('send').disabled=false;}
+    el('messages').scrollTop=el('messages').scrollHeight;chatFeedback('','neutral');
+  }catch(e){chatFeedback(e.message,'error');}finally{el('send').disabled=false;}
 };
 el('draft').onkeydown=event=>{
   // IME usa Enter para confirmar caracteres; Shift+Enter conserva el salto de línea.
@@ -193,7 +199,7 @@ el('mic').onclick=async()=>{
     const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
     const timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},recordingLimitMs);
     rec.onstop=async()=>{
-      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());el('mic').disabled=true;el('mic').textContent='Grabar audio';el('feedback').textContent='Transcribiendo…';
+      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());el('mic').disabled=true;el('mic').textContent='Grabar audio';chatFeedback('Transcribiendo…','loading');
       try{const form=new FormData();const ext=rec.mimeType.includes('mp4')?'mp4':rec.mimeType.includes('ogg')?'ogg':'webm';
         const audio=new Blob(chunks,{type:rec.mimeType});
         if(audio.size>recordingLimitBytes)throw Error('El audio supera los 8 MB. Grabá uno más corto.');
@@ -205,11 +211,11 @@ el('mic').onclick=async()=>{
           const separator=draft.value && !/\s$/.test(draft.value) ? ' ' : '';
           draft.value=draft.value+separator+transcript;draft.oninput();
         }
-        el('feedback').textContent='Revisá el texto y presioná Enviar.';}
-      catch(e){el('feedback').textContent=e.message;}finally{el('mic').disabled=false;}
+        chatFeedback('Revisá el texto y presioná Enviar.','success');}
+      catch(e){chatFeedback(e.message,'error');}finally{el('mic').disabled=false;}
     };
-    rec.start();el('mic').textContent='Terminar grabación';el('mic').disabled=false;el('feedback').textContent='Grabando… Podés hablar hasta 10 minutos. Tocá Terminar grabación cuando quieras.';
-  }catch{stream?.getTracks().forEach(t=>t.stop());el('mic').disabled=false;el('feedback').textContent='Habilitá el micrófono desde HTTPS o localhost.';}
+    rec.start();el('mic').textContent='Terminar grabación';el('mic').disabled=false;chatFeedback('Grabando… Podés hablar hasta 10 minutos. Tocá Terminar grabación cuando quieras.','info');
+  }catch{stream?.getTracks().forEach(t=>t.stop());el('mic').disabled=false;chatFeedback('Habilitá el micrófono desde HTTPS o localhost.','error');}
 };
 
 // Random per-browser capability. The server never lists private notices by a user-supplied name.
@@ -230,7 +236,7 @@ async function restoreChat(){
     const data=await response.json();
     history.push(...data.messages);
     renderChat();
-  }catch{el('feedback').textContent='No se pudo recuperar el historial. Recargá para reintentar.';}
+  }catch{chatFeedback('No se pudo recuperar el historial. Recargá para reintentar.','error');}
   finally{el('send').disabled=false;}
 }
 restoreChat();
@@ -310,19 +316,22 @@ async function loadBoard(notice){
   if(data.vehicles)savedFleet=data.vehicles;
   const list=el('list');list.replaceChildren();
   for(const own of data.mine){
-    const row=document.createElement('p');
+    const row=document.createElement('article');row.className='notice-row';
     const matches=data.matches.filter(match=>match.mine===own.id);
-    row.textContent=own.kind+' · '+own.origin+' → '+own.destination+' · '+own.detail+' · '+own.displayState;
+    const title=document.createElement('h3'),status=document.createElement('span'),description=document.createElement('p');
+    title.className='record-title';title.textContent=own.kind+' · '+own.origin+' → '+own.destination;
+    status.className='badge';status.dataset.status=own.displayState;status.textContent=own.displayState;
+    title.append(status);description.textContent=own.detail;row.append(title,description);
     if(own.endpoints){
       const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
-      row.append(' · '+labels[0]+': '+own.endpoints[0]+' · '+labels[1]+': '+own.endpoints[1]);
-      if(own.roundTrip)row.append(' · Vuelve a la salida');
+      description.append(' · '+labels[0]+': '+own.endpoints[0]+' · '+labels[1]+': '+own.endpoints[1]);
+      if(own.roundTrip)description.append(' · Vuelve a la salida');
     }
-    if(own.neighborHome)row.append(' · Tu ubicación de referencia: '+(own.neighborHome.reference||own.neighborHome.point.join(', ')));
+    if(own.neighborHome)description.append(' · Tu ubicación de referencia: '+(own.neighborHome.reference||own.neighborHome.point.join(', ')));
     if(window.L&&own.points?.every(Boolean)){
       const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
       title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
-      canvas.style.height='240px';details.append(title,canvas);row.append(details);
+      canvas.className='inline-map';canvas.style.height='240px';details.append(title,canvas);row.append(details);
       let map;
       details.ontoggle=()=>{
         if(!details.open)return;
@@ -344,7 +353,7 @@ async function loadBoard(notice){
     if(own.kind==='oferta'&&own.points?.every(Boolean))window.logisticsOperations?.planControl(row,own.id);
     const group=document.createElement('div'),candidates=[];
     for(const match of matches){
-      const info=document.createElement('div');
+      const info=document.createElement('div');info.className='match-row';
       const localTime=t=>new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
       info.textContent='Coincidencia posible · '+match.kind+' · '+match.kg+' kg · '+(match.alias?match.alias+' · ':'')+localTime(match.starts)+' a '+localTime(match.ends);
       if(match.jurisdictionMatches)info.append(' · Coincide la jurisdicción en '+match.jurisdictionMatches+' de los dos extremos');
@@ -355,7 +364,7 @@ async function loadBoard(notice){
     }
     window.logisticsOperations?.compareOffers(row,group,candidates);
     if(matches.length)row.append(group);
-    if(!matches.length&&own.displayState==='buscando pedidos')row.append(' · Sin coincidencias por ahora.');
+    if(!matches.length&&own.displayState==='buscando pedidos')description.append(' · Sin coincidencias por ahora.');
     list.append(row);
     // Se verifican los candidatos uno a uno para mostrar el precio o el
     // motivo de indisponibilidad sin bloquear la publicación del aviso.
@@ -488,7 +497,8 @@ let updateDraftOfferPoints=()=>{};
 function draftOfferControl(panel,draft){
   const section=document.createElement('div'),button=document.createElement('button');
   const results=document.createElement('ul'),status=document.createElement('output');
-  section.id='draft-offers';button.type='button';status.setAttribute('aria-live','polite');
+  section.id='draft-offers';button.type='button';
+  status.className='notice';status.setAttribute('aria-live','polite');
   section.append(button,status,results);panel.append(section);
   let revision=0,offset=0,unverified=0,points=null;
   button.onclick=async()=>{
@@ -497,7 +507,7 @@ function draftOfferControl(panel,draft){
     // verificar todos los candidatos y evita duplicar las filas anteriores.
     if(offset===null){offset=0;unverified=0;results.replaceChildren();}
     button.disabled=true;
-    status.textContent='Verificando viajes compatibles…';
+    status.dataset.state='loading';status.textContent='Verificando viajes compatibles…';
     // Solo viajan los puntos del traslado. El alias y el domicilio opcional
     // del vecino se completan aparte y no intervienen en la cotización.
     const {origin,destination}=draft.coordinates;
@@ -521,11 +531,14 @@ function draftOfferControl(panel,draft){
       }
       offset=data.nextOffset;
       unverified+=data.unverified;
+      status.dataset.state=unverified?'warning':'info';
       status.textContent=(results.children.length?'Estimaciones. Publicá el pedido para elegir una oferta.':offset===null?'Sin ofertas verificadas por ahora.':'Hay más viajes para consultar.')+
         (unverified?' No se pudieron verificar '+unverified+' viajes.':'');
       button.hidden=offset===null&&!unverified;
       button.textContent=offset===null?'Reintentar búsqueda':'Consultar más viajes';
-    }catch(error){if(current===revision&&pending===draft)status.textContent=error.message;}
+    }catch(error){
+      if(current===revision&&pending===draft){status.dataset.state='error';status.textContent=error.message;}
+    }
     finally{if(current===revision&&pending===draft)button.disabled=false;}
   };
   return ()=>{

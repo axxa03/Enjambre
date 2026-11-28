@@ -137,7 +137,7 @@ export function renderTripEconomics(parent, context) {
   form.append(element('small', 'Cargá los km de ripio y tierra de cada recorrido. El resto se estima como asfalto. El saldo contempla combustible y depreciación.'));
 
   const summary = element('p');
-  summary.className = 'economics-result';
+  summary.className = 'economics-result notice';
   summary.setAttribute('role', 'status');
   const results = element('div');
   results.className = 'economics-results';
@@ -153,11 +153,13 @@ export function renderTripEconomics(parent, context) {
         depreciation: depreciation.valueAsNumber, soloKm: distances(solo), orderKm: distances(orders), income: income.valueAsNumber,
       });
       const {improvement, extraCost} = comparison;
+      summary.dataset.state = improvement > 0 ? 'success' : improvement < 0 ? 'warning' : 'neutral';
       summary.textContent = (improvement === 0 ? 'El saldo queda igual con los pedidos'
         : 'Al sumar los pedidos te quedan ' + money.format(Math.abs(improvement)) + (improvement < 0 ? ' menos' : ' más'))
         + ' · Diferencia de costo ' + money.format(extraCost);
       comparisonTable(results, comparison);
     } catch (error) {
+      summary.dataset.state = 'error';
       summary.textContent = error.message;
       results.replaceChildren();
     }

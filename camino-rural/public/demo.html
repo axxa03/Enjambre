@@ -9,69 +9,109 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/theme.css">
 <style>
-*{box-sizing:border-box}
-body{margin:0;font:16px/1.5 "DM Sans",system-ui,sans-serif}
-header{background:var(--surface);border-bottom:1px solid var(--border)}
-nav,main{width:min(980px,calc(100% - 32px));margin:auto}
-nav{min-height:64px;display:flex;align-items:center;gap:22px}
-.brand-group{margin-right:auto;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px;padding:6px 0}.brand-logo{grid-row:span 2;display:block;width:44px;height:44px}.brand-version{white-space:nowrap;font-size:.8em}.brand-group .changes{font-size:.875rem;text-decoration:underline;justify-self:start}.brand{font:700 1.3rem Georgia,serif;color:var(--brand-green-hover)}
-a{color:var(--brand-green);text-underline-offset:4px}
-nav a{text-decoration:none}nav a:hover{text-decoration:underline}
-main{padding:32px 0 64px}
-section{margin:0 0 24px;scroll-margin-top:16px}
-.panel{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:clamp(20px,4vw,40px)}
-.chat{overflow:hidden;padding:0;box-shadow:0 8px 28px color-mix(in srgb,var(--text-primary) 5%,transparent)}
-.chat-head{padding:clamp(20px,4vw,36px);background:var(--brand-green-soft)}
-h1,h2,h3,p{margin:0}
-h1,h2{font-family:"DM Serif Text",Georgia,serif;line-height:1.1;font-weight:500}
-h1{font-size:clamp(2.1rem,5vw,3.4rem);max-width:22ch}
-h2{font-size:clamp(1.65rem,3.5vw,2.25rem)}
-h3{font-size:1.04rem}
-p{margin-top:8px}
-.chat-body{padding:clamp(20px,4vw,36px)}
-label{font-weight:650}
-textarea,select,input,button{font:inherit;border-radius:9px;padding:9px 14px}
-button,summary{cursor:pointer;font-weight:600}
-button{min-height:44px}
-textarea{display:block;width:100%;resize:vertical;min-height:90px;margin:7px 0 12px}
-.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
-.compose-actions{justify-content:flex-end}
-small,.muted{color:var(--text-secondary)}
-#messages{max-height:48vh;overflow:auto;overflow-wrap:anywhere}
-.chat-message{white-space:pre-wrap;background:var(--bg-secondary);padding:12px 16px;border-radius:14px;margin:0 auto 12px 0;width:fit-content;max-width:90%}
+.site-header{background:var(--surface);border-bottom:1px solid var(--border-subtle)}
+.site-nav,.workspace{width:min(75rem,100% - 2 * var(--gutter));margin-inline:auto}
+.site-nav{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:8px}
+.brand-group{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px}
+.brand-logo{grid-row:span 2;display:block;width:42px;height:42px}
+.brand{font-weight:650;color:var(--brand-green-hover);text-decoration:none}
+.brand-version{white-space:nowrap;font-size:.75rem;color:var(--text-secondary)}
+.changes{font-size:.75rem;justify-self:start}
+.nav-links{display:flex;flex-wrap:wrap;gap:4px}
+.nav-link{display:flex;align-items:center;gap:7px;min-height:42px;padding:6px 11px;border-radius:var(--radius-control);color:var(--text-secondary);text-decoration:none;font-size:.875rem;font-weight:600}
+.nav-link:hover{background:var(--surface-hover)}
+.nav-link[aria-current=location]{background:var(--brand-green-soft);color:var(--brand-green-pressed)}
+.nav-link[aria-current=location] .icon{color:var(--brand-green)}
+.workspace{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(14rem,1fr);align-items:start;gap:20px;padding-block:24px 56px}
+.workspace > section{scroll-margin-top:16px}
+.workspace > :is(#mapa,#avisos,#simulador){grid-column:1/-1}
+.chat{padding:0}
+.chat-head,.chat-body{padding:var(--panel-padding)}
+.chat-head{border-bottom:1px solid var(--border-subtle)}
+.chat-head p,.panel > h2 + p{color:var(--text-secondary)}
+#messages{max-height:48vh;overflow:auto}
+#messages:not(:empty){margin-bottom:16px;padding:4px}
+.chat-message{white-space:pre-wrap;background:var(--bg-secondary);padding:10px 14px;border-radius:var(--radius-control);margin:0 auto 8px 0;width:fit-content;max-width:94%}
 .chat-user{background:var(--brand-green-soft);margin-left:auto;margin-right:0}
-.chat-model{display:block;font-size:.78rem;margin-top:4px}
-#feedback:not(:empty),output:not(:empty){display:block;margin:10px 0;font-weight:600}
-.review{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
-fieldset{min-width:0;width:100%;border:1px solid var(--border);border-radius:10px}
-input:not([type=checkbox]),select{max-width:100%}
-.steps{padding:4px clamp(6px,2vw,18px) 8px}
-.steps ol{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:step}
-.steps li{counter-increment:step;border-top:2px solid var(--brand-green-border);padding-top:12px}
-.steps h3:before{content:counter(step) ". ";color:var(--brand-green)}
+.chat-model{display:block;margin-top:4px}
+#draft{min-height:100px;margin-top:6px}
+.compose-actions{justify-content:flex-end;margin-block:10px 6px}
+.chat-body > p:last-child{margin-top:12px}
+.review{margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle)}
+.review > fieldset{margin-block:12px}
+.review > button{margin:0 4px 4px 0}
+.notice:not(:empty){margin-block:10px}
+#locations .bar{align-items:end}
+#locations .bar > label,.economics-fields label,.trip-economics > label{display:grid;gap:5px}
+#locations .bar > label{flex:1 1 15rem}
+#locations .bar > small{flex-basis:100%}
+#locations > label:not([hidden]){display:block;margin-block:8px}
+#locations :is(#point-home,#return-start){margin:4px}
+#address-options > button,#additional-pickups button{margin:4px}
+#draft-offers{margin-block:10px}
+#draft-offers ul{padding-inline-start:1.2rem}
+#draft-offers li + li{margin-top:6px}
+.steps ol{list-style:none;padding:0;margin:12px 0 0}
+.steps li{padding:12px 0;border-top:1px solid var(--border-subtle)}
+.steps li:last-child{padding-bottom:0}
+.steps li:first-child{border-top:2px solid var(--brand-yellow)}
 .steps p{margin-top:4px;color:var(--text-secondary)}
-details{margin:12px 0}summary{color:var(--brand-green)}
-#map{height:clamp(320px,50vh,520px);border-radius:12px;background:var(--bg-secondary);isolation:isolate}
+/* Los mapas conservan su propio contexto de apilado para los controles de Leaflet. */
+:is(#map,#notice-map,.inline-map){border-radius:var(--radius-card);background:var(--bg-secondary);isolation:isolate}
+#map{height:clamp(300px,50vh,520px)}
+#notice-map{height:280px;margin-block:10px}
+#demo-orders{margin-block:8px;padding-inline-start:24px}
+#demo-orders li + li{margin-top:6px}
+#list:not(:empty),#operations:not(:empty){margin-top:14px}
+#operations > section,.notice-row{margin:0;padding:14px 0;border-top:1px solid var(--border-subtle)}
+#operations > h2{margin-bottom:10px}
+.record-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.notice-row > p{margin-top:6px;color:var(--text-secondary)}
+.match-row{padding:10px 0 10px 12px;border-inline-start:2px solid var(--border)}
+.match-row + .match-row{margin-top:6px}
+:is(.notice-row,#operations) button{margin-block:4px}
+:is(.notice-row,#operations) label:not(:has([type=checkbox])){display:inline-grid;gap:5px;margin:4px;max-width:100%}
 .trip-economics{margin-top:14px}
-.trip-economics label{display:grid;gap:4px;font-size:.9rem}
 .trip-economics select{width:fit-content}
-.economics-fields,.economics-scenarios{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
-.economics-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin:14px 0 6px}
+.economics-fields,.economics-scenarios{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.economics-fields input{width:100%}
+.economics-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));margin-block:14px 6px}
 .economics-fields small{grid-column:1/-1}
-.economics-result{padding:12px;background:var(--brand-green-soft);border-radius:9px;font-weight:700}
-.economics-results{overflow-x:auto}
-.economics-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:clamp(.8rem,2.6vw,.95rem);font-variant-numeric:tabular-nums}
+.economics-result{font-weight:600}
+.economics-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
 .economics-table caption{text-align:left;color:var(--text-secondary);padding:6px 0}
-.economics-table th,.economics-table td{padding:8px 6px;border-bottom:1px solid var(--border)}
-.economics-table th:first-child{text-align:left}
-.economics-table td{text-align:right;white-space:nowrap}
-.economics-table tr:last-child{font-weight:700}
-@media(max-width:620px){main{padding-top:16px}nav{min-height:54px;gap:12px}nav a{font-size:.9rem}.brand-group{column-gap:6px}.brand-logo{width:36px;height:36px}.steps ol{grid-template-columns:1fr}.compose-actions button{flex:1}}
+.economics-table th,.economics-table td{padding:10px 8px;border-bottom:1px solid var(--border-subtle)}
+.economics-table thead{background:var(--bg-secondary)}
+.economics-table th{text-align:left}
+.economics-table thead th:not(:first-child),.economics-table td{text-align:right}
+.economics-table tbody th{font-weight:500}
+.economics-table tbody tr:hover{background:var(--surface-hover)}
+.economics-table tbody tr:last-child{background:var(--brand-green-soft);font-weight:700}
+@media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:14px}}
+@media(max-width:480px){
+  .site-nav{align-items:flex-start;flex-direction:column;gap:5px}
+  .brand-logo{width:36px;height:36px}
+  .nav-link{min-height:44px;padding-inline:9px}
+  .compose-actions > button{flex:1 1 8rem}
+  #locations .bar > button{flex:1 1 auto}
+  .economics-table{font-size:.8125rem}
+  .economics-table th,.economics-table td{padding:8px 4px}
+}
 </style>
 </head>
 <body>
-<header><nav aria-label="Navegación principal"><div class="brand-group"><img class="brand-logo" src="/enjambre-rural.png" alt="" width="44" height="44"><a class="brand" href="#chat">Enjambre Rural <span class="brand-version">· v{{VERSION}}</span></a><a class="changes" href="/changelog">Ver changelog</a></div><a href="#mapa">Mapa</a><a href="#avisos">Mis avisos</a></nav></header>
-<main>
+<header class="site-header">
+<nav class="site-nav" aria-label="Navegación principal">
+<div class="brand-group"><img class="brand-logo" src="/enjambre-rural.png" alt="" width="42" height="42"><a class="brand" href="#chat">Enjambre Rural <span class="brand-version">· v{{VERSION}}</span></a><a class="changes" href="/changelog">Ver changelog</a></div>
+<!-- Trazos de Lucide en línea para que la navegación también funcione sin CDN. -->
+<div class="nav-links">
+<a class="nav-link" href="#chat" aria-current="location"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>Chat</a>
+<a class="nav-link" href="#mapa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>Mapa</a>
+<a class="nav-link" href="#avisos"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 5h6"/></svg>Mis avisos</a>
+</div>
+</nav>
+</header>
+<main class="workspace">
 <section id="chat" class="panel chat" aria-labelledby="chat-title">
 <div class="chat-head"><h1 id="chat-title">¿Qué necesitás llevar o traer?</h1>
 <p>Contale al asistente qué necesitás del pueblo o si tenés lugar en un viaje.</p></div>
@@ -79,16 +119,16 @@ details{margin:12px 0}summary{color:var(--brand-green)}
 <div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
 <label for="draft">Tu mensaje</label>
 <textarea id="draft" rows="2" maxlength="2000" aria-describedby="send-help" placeholder="Por ejemplo: Mañana vuelvo de Armstrong y tengo lugar en la chata."></textarea>
-<div class="bar compose-actions"><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button><button type="button" id="new-chat">Nuevo chat</button></div>
+<div class="bar compose-actions"><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button><button type="button" id="new-chat" class="ghost">Nuevo chat</button></div>
 <small id="send-help">Enter para enviar · Shift+Enter para un salto de línea. Podés revisar el dictado antes de enviarlo.</small>
-<div id="feedback" role="status"></div>
+<div id="feedback" class="notice" role="status"></div>
 <div class="review"><button id="preview">Revisar aviso</button>
-<fieldset hidden id="locations"><legend id="point-legend">Confirmá los dos lugares</legend><div class="bar"><label>Tu nombre o alias <input id="profile-name" maxlength="60" autocomplete="nickname"></label></div><p id="locations-role"></p><small>Marcá los dos puntos en el mapa. Tocá un marcador para ver su nombre. Podés escribir un nombre de referencia o usar el GPS si estás en ese lugar.</small><div class="bar"><label><span id="origin-label">Origen</span> <input id="point-origin" maxlength="200"></label><button id="gps-origin">Usar mi ubicación para origen</button></div><div class="bar"><label><span id="destination-label">Destino</span> <input id="point-destination" maxlength="200"></label><button id="gps-destination">Usar mi ubicación para destino</button></div><div class="bar"><label>Punto para marcar <select id="pin-target"><option id="origin-option" value="origin">Origen</option><option id="destination-option" value="destination">Destino</option></select></label></div><details id="neighbor-location" hidden><summary>Mi ubicación como vecino (opcional)</summary><label><span id="home-label">Ubicación del vecino</span> <input id="point-home" maxlength="200" placeholder="Dirección o referencia rural"></label> <button id="gps-home">Usar mi ubicación</button><small>Referencia privada. La entrega se hace en el punto de entrega del objeto.</small></details><div class="bar"><label>Dirección del punto seleccionado <input id="address-query" maxlength="200"></label><button type="button" id="find-address">Buscar dirección</button><small>Geocodificación © OpenStreetMap contributors</small></div><div id="address-options" aria-live="polite"></div><div id="additional-pickups"></div><label id="return-leg" hidden><input id="return-to-start" type="checkbox"> Después de mi destino personal, vuelvo al punto de salida</label><label id="return-time" hidden>Salida de regreso (hora argentina) <input type="datetime-local" id="return-start"></label><div id="notice-map" style="height:280px" aria-label="Marcar origen y destino del aviso"></div><label><input type="checkbox" id="confirm-points"> <span id="confirmation-label">Confirmo origen y destino</span></label><output id="location-status" aria-live="polite"></output></fieldset>
-<button id="discard-preview" hidden>Cancelar vista previa</button><button id="publish" class="primary" hidden>Publicar aviso</button>
-<output id="summary"></output></div>
+<fieldset hidden id="locations"><legend id="point-legend">Confirmá los dos lugares</legend><div class="bar"><label>Tu nombre o alias <input id="profile-name" maxlength="60" autocomplete="nickname"></label></div><p id="locations-role"></p><small>Marcá los dos puntos en el mapa. Tocá un marcador para ver su nombre. Podés escribir un nombre de referencia o usar el GPS si estás en ese lugar.</small><div class="bar"><label><span id="origin-label">Origen</span> <input id="point-origin" maxlength="200"></label><button id="gps-origin">Usar mi ubicación para origen</button></div><div class="bar"><label><span id="destination-label">Destino</span> <input id="point-destination" maxlength="200"></label><button id="gps-destination">Usar mi ubicación para destino</button></div><div class="bar"><label>Punto para marcar <select id="pin-target"><option id="origin-option" value="origin">Origen</option><option id="destination-option" value="destination">Destino</option></select></label></div><details id="neighbor-location" hidden><summary>Mi ubicación como vecino (opcional)</summary><label><span id="home-label">Ubicación del vecino</span> <input id="point-home" maxlength="200" placeholder="Dirección o referencia rural"></label> <button id="gps-home">Usar mi ubicación</button><small>Referencia privada. La entrega se hace en el punto de entrega del objeto.</small></details><div class="bar"><label>Dirección del punto seleccionado <input id="address-query" maxlength="200"></label><button type="button" id="find-address">Buscar dirección</button><small>Geocodificación © OpenStreetMap contributors</small></div><div id="address-options" aria-live="polite"></div><div id="additional-pickups"></div><label id="return-leg" hidden><input id="return-to-start" type="checkbox"> Después de mi destino personal, vuelvo al punto de salida</label><label id="return-time" hidden>Salida de regreso (hora argentina) <input type="datetime-local" id="return-start"></label><div id="notice-map" aria-label="Marcar origen y destino del aviso"></div><label><input type="checkbox" id="confirm-points"> <span id="confirmation-label">Confirmo origen y destino</span></label><output id="location-status" class="notice" data-state="info" aria-live="polite"></output></fieldset>
+<button id="discard-preview" class="ghost" hidden>Cancelar vista previa</button><button id="publish" class="primary" hidden>Publicar aviso</button>
+<output id="summary" class="notice" data-state="info"></output></div>
 <p><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
 </div></section>
-<section class="steps" aria-labelledby="guia"><h2 id="guia">Cómo publicar un aviso</h2>
+<section class="steps panel" aria-labelledby="guia"><h2 id="guia">Cómo publicar un aviso</h2>
 <ol><li><h3>Contá tu plan</h3><p>Escribí o dictá qué necesitás trasladar o qué viaje ofrecés.</p></li>
 <li><h3>Revisá los datos</h3><p>Respondé las preguntas del asistente y confirmá el origen y el destino.</p></li>
 <li><h3>Publicá tu aviso</h3><p>Después podés buscar vecinos con pedidos o viajes compatibles en <a href="#avisos">Mis avisos</a>.</p></li></ol></section>
@@ -101,7 +141,7 @@ details{margin:12px 0}summary{color:var(--brand-green)}
 <div id="map" aria-label="Mapa del recorrido rural"></div>
 <details><summary>Editar las paradas del recorrido</summary><div class="bar"><label>Marcar <select id="mode"><option value="stop">Entrega en un campo</option><option value="start">Mi estancia de salida</option><option value="end">Estancia de regreso</option></select></label><button id="undo">Quitar última parada</button><button id="reset">Restablecer ejemplo</button></div><p><small>Podés mover los marcadores o agregar entregas tocando el mapa. Armstrong se mantiene como parada de compras para comparar el viaje completo.</small></p></details>
 <div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
-<output id="result" aria-live="polite"></output></section>
+<output id="result" class="notice" data-state="info" aria-live="polite"></output></section>
 <section id="avisos" class="panel"><h2>Mis avisos y coincidencias</h2><p>Consultá los avisos publicados desde este navegador. Revisá espacio y horarios antes de coordinar con un vecino.</p>
 <div class="bar"><button id="refresh">Actualizar coincidencias</button><a href="#simulador">Simular costos e ingresos</a></div><div id="list" aria-live="polite"></div><div id="operations" aria-live="polite"></div></section>
 <section id="simulador" class="panel"><h2>Simulador para viajantes</h2><p>Compará cuánto cuesta el mismo viaje por tu cuenta y con pedidos.</p></section>
@@ -109,5 +149,16 @@ details{margin:12px 0}summary{color:var(--brand-green)}
 <script type="module">
 import {renderTripEconomics} from '/trip-economics.js';
 renderTripEconomics(document.getElementById('simulador'));
+
+// Los enlaces conservan el historial y el desplazamiento nativo del navegador.
+function markCurrentSection() {
+  const hash = location.hash || '#chat';
+  for (const link of document.querySelectorAll('.nav-link')) {
+    if (link.hash === hash) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange', markCurrentSection);
+markCurrentSection();
 </script>
 </body></html>

@@ -7,6 +7,7 @@ const {renderChangelog}=await import('./changelog.mjs');
 const changelog=renderChangelog(version);
 // Embed the logo so the Worker and local runner serve the same asset without relying on Postimages.
 const logo=readFileSync('public/enjambre-rural.png').toString('base64');
+const inter=readFileSync('public/inter-latin.woff2').toString('base64');
 const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
@@ -16,6 +17,7 @@ export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/api/version')return Response.json({version:${JSON.stringify(version)}},{headers:{'Cache-Control':'no-store'}});
  if(path==='/enjambre-rural.png')return new Response(Uint8Array.from(atob(${JSON.stringify(logo)}),char=>char.charCodeAt(0)),{headers:{'content-type':'image/png'}});
+ if(path==='/inter-latin.woff2')return new Response(Uint8Array.from(atob(${JSON.stringify(inter)}),char=>char.charCodeAt(0)),{headers:{'content-type':'font/woff2'}});
  if(path==='/theme.css')return new Response(${JSON.stringify(read('public/theme.css'))},{headers:{'content-type':'text/css; charset=utf-8'}});
  if(path==='/changelog')return new Response(${JSON.stringify(changelog)},{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'}});
  if(path==='/admin')return new Response(${JSON.stringify(versioned('public/admin.html'))},{headers:{'content-type':'text/html; charset=utf-8'}});

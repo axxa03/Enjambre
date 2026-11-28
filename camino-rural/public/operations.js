@@ -12,7 +12,8 @@
     return data;
   }
   function button(parent,label,action){
-    const button=node('button',label),feedback=node('output');parent.append(button,feedback);
+    const button=node('button',label),feedback=node('output');
+    feedback.className='notice';feedback.dataset.state='error';parent.append(button,feedback);
     button.onclick=async()=>{
       button.disabled=true;feedback.textContent='';
       try{await action();}catch(error){feedback.textContent=error.message;}finally{button.disabled=false;}
@@ -165,7 +166,7 @@
         }
         panel.append(node('p','Base '+(plan.originalMeters/1000).toFixed(2)+' km · Con pedidos '+(plan.modifiedMeters/1000).toFixed(2)+' km · '+Math.ceil(plan.durationMinutes)+' min'));
         if(window.L&&plan.geometry){
-          const canvas=node('div');canvas.style.height='260px';panel.append(canvas);const map=L.map(canvas);
+          const canvas=node('div');canvas.className='inline-map';canvas.style.height='260px';panel.append(canvas);const map=L.map(canvas);
           L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
           if(plan.baseGeometry){baseCorridor(map,plan.baseGeometry,plan.corridorRadiusKm);panel.append(node('p','Franja verde: '+plan.corridorRadiusKm+' km alrededor de la ruta base.'));}
           const layer=L.geoJSON(plan.geometry,{style:{color:'var(--chart-1)'}}).addTo(map);map.fitBounds(layer.getBounds());
@@ -182,7 +183,10 @@
   }
   function dealView(deal,alternativeTrips){
     const section=node('section'),driver=deal.role==='viajante',pending=['negociación','pendiente de confirmación'].includes(deal.state);
-    section.append(node('h3',deal.shipmentLabel+' · '+deal.state),node('p','Tu rol: '+deal.role+' · Transporte $'+deal.amount+(deal.sector?' · Sector '+deal.sector:'')));
+    const title=node('h3',deal.shipmentLabel),status=node('span',deal.state);
+    title.className='record-title';status.className='badge';status.dataset.status=deal.state;
+    title.append(status);
+    section.append(title,node('p','Tu rol: '+deal.role+' · Transporte $'+deal.amount+(deal.sector?' · Sector '+deal.sector:'')));
     section.append(node('p',deal.quantity+' unidad(es) · '+deal.kg+' kg · '+deal.dimensions.join(' × ')+' m'));
     if(deal.cargo)section.append(node('p','Categoría: '+deal.cargo.category+' · '+(deal.cargo.needs.join(', ')||'Sin acondicionamiento especial')));
     if(deal.partiallyDeclared)section.append(node('p','Contenido parcialmente declarado: verificá qué podés transportar antes de aceptar.'));

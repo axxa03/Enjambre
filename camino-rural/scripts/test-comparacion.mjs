@@ -5,7 +5,7 @@ import vm from 'node:vm';
 // Se ejercita el botón real, incluida la reordenación de las tarjetas y la
 // imposibilidad de elegir una oferta cuyo camino dejó de ser verificable.
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];}
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};}
   append(...nodes){for(const n of nodes){
     if(n.parent)n.parent.children=n.parent.children.filter(child=>child!==n);
     n.parent=this;this.children.push(n);

@@ -1,3 +1,11 @@
+@font-face {
+  font-family: Inter;
+  src: url("/inter-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 :root {
   color-scheme: only light;
 
@@ -12,6 +20,7 @@
   --brand-yellow: #FFDE00;
   --brand-yellow-hover: #FFE84A;
   --brand-yellow-pressed: #E6C900;
+  --brand-yellow-dark: #C49A00;
 
   /* Superficies y texto */
   --bg: #F5F6F5;
@@ -48,6 +57,20 @@
   --disabled-bg: #DCDDDA;
   --disabled-text: #858B85;
 
+  /* Escala compartida por las pantallas que sirve el Worker. */
+  --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+  --radius-control: 10px;
+  --radius-small: 8px;
+  --radius-card: 12px;
+  --radius-modal: 16px;
+  --radius-pill: 999px;
+  --radius-avatar: 50%;
+  --control-height: 42px;
+  --shadow-card: 0 2px 6px rgb(27 77 27 / 4%);
+  --gutter: clamp(14px, 3vw, 32px);
+  --panel-padding: clamp(16px, 3vw, 28px);
+
   /* Gráficos y mapas */
   --chart-1: #367C2B;
   --chart-2: #FFDE00;
@@ -55,16 +78,80 @@
   --chart-4: #78BB6B;
   --chart-5: #626862;
   --chart-6: #A6D49A;
-  --chart-7: #C49A00;
+  --chart-7: var(--brand-yellow-dark);
   --chart-8: #DCDDDA;
 }
 
-body { background: var(--bg); color: var(--text-primary); }
-input, select, textarea, button {
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font: 0.9375rem/1.55 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-weight: 600; line-height: 1.25; }
+h1 { font-size: clamp(1.5rem, 3vw, 1.875rem); letter-spacing: -.025em; }
+h2 { font-size: clamp(1.125rem, 2vw, 1.375rem); letter-spacing: -.015em; }
+h3 { font-size: 1rem; }
+p + p, h1 + p, h2 + p, h3 + p { margin-top: .5rem; }
+small, .muted { color: var(--text-secondary); font-size: .8125rem; }
+a { color: var(--brand-green-pressed); text-underline-offset: .2em; }
+a:hover { color: var(--brand-green-hover); }
+button, input, select, textarea { font: inherit; max-width: 100%; }
+input, select, textarea { accent-color: var(--brand-green); }
+input:not([type=checkbox], [type=radio]), select, textarea {
+  min-height: var(--control-height);
+  min-width: 0;
+  padding: 8px 12px;
   color: var(--text-primary);
   background: var(--surface);
   border: 1px solid var(--border);
-  accent-color: var(--brand-green);
+  border-radius: var(--radius-control);
+}
+/* Conservamos el selector nativo y desplazamos el indicador dentro del control. */
+select:not([multiple], [size]), select[size="1"] {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23626862' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 16px;
+  background-position: right 11px center;
+}
+@media (forced-colors: active) {
+  select:not([multiple], [size]), select[size="1"] { appearance: auto; padding-inline-end: 12px; background-image: none; }
+}
+input::placeholder, textarea::placeholder { color: var(--text-secondary); }
+:is(input, select, textarea):enabled:hover { border-color: var(--text-disabled); }
+:is(input, select, textarea):focus { border-color: var(--brand-green); }
+:is(input, select, textarea):is([aria-invalid=true], :user-invalid) { border-color: var(--danger); }
+:is(input, select, textarea):disabled, input[readonly] {
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+input[type=checkbox], input[type=radio] { inline-size: 1rem; block-size: 1rem; vertical-align: middle; }
+label { font-size: .875rem; font-weight: 500; }
+textarea { display: block; width: 100%; resize: vertical; }
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+legend { padding-inline: 5px; font-weight: 600; }
+button {
+  min-height: var(--control-height);
+  padding: 7px 14px;
+  color: var(--brand-green-pressed);
+  background: var(--surface);
+  border: 1px solid var(--brand-green);
+  border-radius: var(--radius-control);
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 button:enabled:hover { background: var(--surface-hover); }
 button:enabled:active { background: var(--brand-green-soft); }
@@ -75,8 +162,17 @@ button.primary:enabled {
 }
 button.primary:enabled:hover { background: var(--brand-green-hover); }
 button.primary:enabled:active { background: var(--brand-green-pressed); }
+button.ghost:enabled { background: transparent; border-color: transparent; }
+button.ghost:enabled:hover { background: var(--surface-hover); }
+button.ghost:enabled:active { background: var(--brand-green-soft); }
+button.accent:enabled { background: var(--brand-yellow); color: var(--text-primary); border-color: transparent; }
+button.accent:enabled:hover { background: var(--brand-yellow-hover); }
+button.accent:enabled:active { background: var(--brand-yellow-pressed); }
+button.small { min-height: 38px; border-radius: var(--radius-small); }
+button.pill { border-radius: var(--radius-pill); }
 button:disabled {
   background: var(--disabled-bg);
+  border-color: var(--disabled-bg);
   color: var(--disabled-text);
   cursor: default;
 }
@@ -86,6 +182,78 @@ button:disabled {
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--brand-green-hover);
 }
+
+.panel {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--panel-padding);
+}
+.bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.bar > * { min-width: 0; max-width: 100%; }
+details { margin-block: 12px; }
+summary {
+  color: var(--brand-green-pressed);
+  font-weight: 600;
+  cursor: pointer;
+}
+summary:hover { color: var(--brand-green-hover); }
+details[open] > summary { margin-bottom: 10px; }
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Los mensajes y las etiquetas comparten tonos. El texto siempre nombra el estado. */
+.notice, .badge {
+  --state-text: var(--neutral);
+  --state-bg: var(--neutral-bg);
+  --state-border: var(--neutral-border);
+  color: var(--state-text);
+  background: var(--state-bg);
+  border: 1px solid var(--state-border);
+}
+.notice { display: block; padding: 10px 12px; border-radius: var(--radius-control); }
+.notice:empty { display: none; }
+.badge {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-size: .75rem;
+  font-weight: 600;
+}
+[data-state=success] { --state-text: var(--success); --state-bg: var(--success-bg); --state-border: var(--success-border); }
+[data-state=warning] { --state-text: var(--warning); --state-bg: var(--warning-bg); --state-border: var(--warning-border); }
+[data-state=error] { --state-text: var(--danger); --state-bg: var(--danger-bg); --state-border: var(--danger-border); }
+[data-state=info], [data-state=loading] { --state-text: var(--info); --state-bg: var(--info-bg); --state-border: var(--info-border); }
+/* Los estados de logística llegan del servidor. Los valores futuros usan el tono neutro. */
+.badge[data-status] { text-transform: capitalize; }
+.badge:is([data-status="negociación"], [data-status="pendiente de confirmación"], [data-status="solicitudes pendientes"], [data-status="retiro pendiente"]) {
+  --state-text: var(--warning); --state-bg: var(--warning-bg); --state-border: var(--warning-border);
+}
+.badge:is([data-status="confirmado"], [data-status="confirmado con pedidos"], [data-status="entregado"], [data-status="finalizado"], [data-status="publicado"]) {
+  --state-text: var(--success); --state-bg: var(--success-bg); --state-border: var(--success-border);
+}
+.badge:is([data-status="incidencia"], [data-status="cancelado"], [data-status="rechazado"]) {
+  --state-text: var(--danger); --state-bg: var(--danger-bg); --state-border: var(--danger-border);
+}
+.badge:is([data-status="ofertas disponibles"], [data-status="en curso"], [data-status="retirado"], [data-status="en tránsito"]) {
+  --state-text: var(--info); --state-bg: var(--info-bg); --state-border: var(--info-border);
+}
+
+.simple-page { width: min(58rem, 100% - 2 * var(--gutter)); margin: 0 auto; padding-block: 24px 48px; }
+.simple-page > * + * { margin-top: 16px; }
+.simple-page .panel > h2 { margin-bottom: 12px; }
+.simple-page pre { padding: 12px; background: var(--bg-secondary); border-radius: var(--radius-small); white-space: pre-wrap; font-family: var(--font-mono); }
+.simple-page .page-brand { color: var(--brand-green-hover); font-size: .875rem; font-weight: 600; }
 
 /* Los globos y controles de Leaflet se generan fuera del HTML de cada pantalla. */
 .leaflet-container { background: var(--bg-secondary); }
@@ -102,6 +270,8 @@ button:disabled {
   color: var(--disabled-text);
 }
 .leaflet-container a { color: var(--brand-green-hover); }
+.leaflet-popup-content-wrapper { border-radius: var(--radius-card); }
+.leaflet-tooltip { border-radius: var(--radius-small); }
 
 /* Leaflet usa texto sin saltos por defecto. Los pedidos deben caber en un mapa angosto. */
 .leaflet-tooltip.property-tooltip {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 // Exercise the actual button handlers while controlling when the transcription arrives.
 const elements = {};
-const element = id => elements[id] ??= {value:''};
+const element = id => elements[id] ??= {value:'',dataset:{}};
 let recorder, finishRequest, elapsed=0, timer;
 class Recorder {
   constructor(stream,options){ recorder=this; this.mimeType='audio/webm'; assert.equal(options.audioBitsPerSecond,64000); }

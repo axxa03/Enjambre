@@ -11,7 +11,7 @@ La intención se interpreta con el modelo desde el historial: necesitar un trasl
 
 Desde esta carpeta, con Node 22 o posterior, ejecutá `node scripts/demo-local.mjs` y abrí http://127.0.0.1:4187. No hace falta instalar paquetes. Para chat y voz locales, la configuración predeterminada usa el secreto GROQ_API_KEY. En Sites se configura como secreto de ejecución.
  
-La paleta compartida vive en `public/theme.css`. La web, el panel administrativo y las capas SVG de Leaflet usan sus variables. El Worker sirve esa misma hoja en `/theme.css` también en la demo local.
+El sistema de diseño claro vive en `public/theme.css`. La web, el panel administrativo, el changelog y las capas SVG de Leaflet comparten sus variables de color, radios y estados. Los estilos de distribución de cada pantalla viven junto a su HTML. El Worker sirve esa hoja e Inter desde el mismo origen en producción y en la demo local. Las licencias de Inter y de los iconos de Lucide están en `vendor/`.
 
 La interfaz de la muestra está en public/demo.html y public/demo.js. El mapa usa Leaflet, OpenStreetMap y el servidor de demostración de OSRM. Marcá salida, destino y paradas en orden. Comparar recorridos consulta la ruta directa y la ampliada, de manera secuencial. Los resultados se reutilizan durante la sesión. La geometría viene de caminos registrados y el tiempo excluye las detenciones.
  

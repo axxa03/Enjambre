@@ -31,7 +31,7 @@ export function renderChangelog(version) {
   checkSharedHistory(entries);
   const groups = new Map();
   for (const {version,changes} of entries) groups.set(version,[...(groups.get(version) || []),...changes]);
-  const sections = [...groups].map(([v,changes]) => '<section><h2>v'+v+'</h2><ul>'+
+  const sections = [...groups].map(([v,changes]) => '<section class="panel"><h2>v'+v+'</h2><ul>'+
     changes.map(line => '<li>'+escape(line)+'</li>').join('')+'</ul></section>').join('');
-  return '<!doctype html><html lang="es-AR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="darkreader-lock"><meta name="color-scheme" content="light"><link rel="icon" type="image/png" href="/enjambre-rural.png"><title>Changelog · Enjambre Rural</title><link rel="stylesheet" href="/theme.css"><style>body{margin:1.5rem auto;padding:0 1rem;max-width:52rem;font:1rem/1.5 system-ui;color:var(--text-primary);background:var(--surface)}h1,h2,a{color:var(--brand-green-hover)}li{margin:.35rem 0}</style><main><a href="/">Volver a Enjambre Rural · v'+version+'</a><h1>Changelog</h1>'+sections+'</main></html>';
+  return '<!doctype html><html lang="es-AR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="darkreader-lock"><meta name="color-scheme" content="light"><link rel="icon" type="image/png" href="/enjambre-rural.png"><title>Changelog · Enjambre Rural</title><link rel="stylesheet" href="/theme.css"><style>ul{margin:0;padding-inline-start:1.4rem}li+li{margin-top:.5rem}</style><main class="simple-page"><a class="page-brand" href="/">Volver a Enjambre Rural · v'+version+'</a><h1>Changelog</h1>'+sections+'</main></html>';
 }

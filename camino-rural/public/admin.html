@@ -2,11 +2,22 @@
 <!-- Igual que en la web principal, el navegador integrado debe respetar la paleta clara. -->
 <meta name="darkreader-lock"><meta name="color-scheme" content="light">
 <link rel="stylesheet" href="/theme.css">
-<style>body{font:1rem/1.5 system-ui;max-width:65rem;margin:auto;padding:1rem}input,button,textarea{font:inherit;padding:.5rem}textarea{width:95%;min-height:20rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;color:var(--brand-green)}
-#status[data-state="success"]{color:var(--success)}
-#status[data-state="error"]{color:var(--danger)}</style>
-<header><strong>Enjambre Rural · v{{VERSION}}</strong></header><h1>Administración</h1><label>Clave de administración <input id="key" type="password" autocomplete="off"></label> <button class="primary" id="open">Ingresar</button><output id="status" aria-live="polite"></output>
-<section id="panel" hidden><h2>Métricas</h2><pre id="metrics"></pre><details><summary>Configuración logística y tarifaria</summary><p>Importes en pesos argentinos. Cargá el precio manual por litro para cada combustible que se use en los viajes. El corredor es de 2 km. En fuelReferences indicá por combustible source (https://www.naftas.com.ar/ para el promedio nacional), date (AAAA-MM-DD), scope (promedio nacional, local o ejemplo) y manual (true). Los recargos por restricción se cargan en restrictionFees. En prohibitedCargo podés excluir categorías: general, alimentos, repuestos, herramientas, insumos rurales u otro.</p><textarea id="policy" aria-label="Configuración JSON"></textarea><button class="primary" id="save">Guardar configuración</button></details><div id="records"></div></section>
+<style>
+.login-fields{align-items:end;margin-bottom:0}
+.login-fields label{display:grid;gap:5px;flex:0 1 20rem}
+#status:not(:empty){margin-top:12px}
+#policy{min-height:20rem;margin-block:12px;font:0.875rem/1.5 var(--font-mono)}
+#records details{padding-top:10px;border-top:1px solid var(--border-subtle)}
+</style>
+<main class="simple-page">
+<header class="page-brand">Enjambre Rural · v{{VERSION}}</header>
+<section class="panel">
+<h1>Administración</h1>
+<div class="bar login-fields"><label for="key">Clave de administración <input id="key" type="password" autocomplete="off"></label><button class="primary" id="open">Ingresar</button></div>
+<output class="notice" id="status" aria-live="polite"></output>
+</section>
+<section class="panel" id="panel" hidden><h2>Métricas</h2><pre id="metrics"></pre><details><summary>Configuración logística y tarifaria</summary><p>Importes en pesos argentinos. Cargá el precio manual por litro para cada combustible que se use en los viajes. El corredor es de 2 km. En fuelReferences indicá por combustible source (https://www.naftas.com.ar/ para el promedio nacional), date (AAAA-MM-DD), scope (promedio nacional, local o ejemplo) y manual (true). Los recargos por restricción se cargan en restrictionFees. En prohibitedCargo podés excluir categorías: general, alimentos, repuestos, herramientas, insumos rurales u otro.</p><textarea id="policy" aria-label="Configuración JSON"></textarea><button class="primary" id="save">Guardar configuración</button></details><div id="records"></div></section>
+</main>
 <script>
 const by=id=>document.getElementById(id);
 async function load(save){
