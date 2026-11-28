@@ -23,6 +23,26 @@ async function run(responses,path='/api/chat',backup,third){
 }
 try{
   Math.random=()=>0;
+  const terra={AI_CODEX_BASE_URL:'https://bridge.example/v1',AI_CODEX_API_KEY:'test-bridge',AI_CODEX_MODEL:'codex-cli',GROQ_API_KEY:'test'};
+  const providerCalls=[];
+  let codexStatus=200;
+  globalThis.fetch=async(url,options)=>{
+    const bridge=url.startsWith('https://bridge.example/');
+    providerCalls.push([bridge,options.headers.Authorization]);
+    return bridge&&codexStatus!==200?new Response(null,{status:codexStatus}):completion('Respuesta de prueba');
+  };
+  let routed=await groq(request(),terra,'/api/chat');
+  assert.equal((await routed.json()).model,'codex-cli');
+  assert.deepEqual(providerCalls.splice(0),[[true,'Bearer test-bridge']]);
+  codexStatus=410;
+  routed=await groq(request(),terra,'/api/chat');
+  assert.equal((await routed.json()).model,primary);
+  assert.deepEqual(providerCalls.splice(0),[[true,'Bearer test-bridge'],[false,'Bearer test']]);
+  const groqOnly=request();
+  groqOnly.headers.set('X-Chat-Provider','groq');
+  routed=await groq(groqOnly,terra,'/api/chat');
+  assert.equal((await routed.json()).model,primary);
+  assert.deepEqual(providerCalls,[[false,'Bearer test']]);
   let result=await run([completion('Hola')]);
   assert.equal(result.data.model,primary);assert.equal(result.calls.length,1);
   assert.equal(result.calls[0].reasoning_effort,'high');

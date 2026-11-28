@@ -172,7 +172,7 @@ visualSwitch.hidden = false;
 <div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
 <label for="draft">Tu mensaje</label>
 <textarea id="draft" rows="2" maxlength="2000" aria-describedby="send-help" placeholder="Por ejemplo: Mañana vuelvo de Armstrong y tengo lugar en la chata."></textarea>
-<div class="bar compose-actions"><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button><button type="button" id="new-chat" class="ghost">Nuevo chat</button></div>
+<div class="bar compose-actions"><label for="chat-provider">Proveedor del chat <select id="chat-provider"><option value="codex">Codex CLI</option><option value="groq">Groq</option></select></label><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button><button type="button" id="new-chat" class="ghost">Nuevo chat</button></div>
 <small id="send-help">Enter para enviar · Shift+Enter para un salto de línea. Podés revisar el dictado antes de enviarlo.</small>
 <div id="feedback" class="notice" role="status"></div>
 <div class="review"><button id="preview">Revisar aviso</button>

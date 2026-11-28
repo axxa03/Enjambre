@@ -54,10 +54,11 @@ function validPreview(ficha){
 }
 // Las credenciales de texto y voz pertenecen a su destino. Una configuración
 // personalizada incompleta nunca hereda la clave de Groq ni envía datos a otro host.
-function aiConnection(env,audio){
-  const prefix=audio?'AI_AUDIO_':'AI_CHAT_';
+function aiConnection(env,audio,codex=false){
+  const prefix=audio?'AI_AUDIO_':codex?'AI_CODEX_':'AI_CHAT_';
   const settings=['BASE_URL','API_KEY','MODEL'].map(suffix=>env[prefix+suffix]);
   if(settings.every(value=>value===undefined)){
+    if(codex)throw Error('Codex CLI no está configurado.');
     const keys=[...new Set([env.GROQ_API_KEY,env.GROQ_API_KEY_BACKUP,env.GROQ_API_KEY_BACKUP_2].map(key=>key?.trim()).filter(Boolean))];
     if(!keys.length)throw Error('Falta configurar el proveedor de '+(audio?'voz.':'texto.'));
     return {base:'https://api.groq.com/openai/v1',keys,models:audio?['whisper-large-v3-turbo']:CHAT_MODELS,groq:true};
@@ -71,8 +72,16 @@ function aiConnection(env,audio){
 }
 export async function groq(request,env,path){
   if(request.method!=='POST')return error('Usá POST.',405);
-  let connection;
-  try{connection=aiConnection(env,path==='/api/voz');}catch(e){return error(e.message,503);}
+  const preferred=path==='/api/chat'?request.headers.get('X-Chat-Provider')??'codex':null;
+  if(preferred!==null&&!['codex','groq'].includes(preferred))return error('Proveedor de chat inválido.',400);
+  const connections=[];
+  // El puente temporal puede vencer o caerse. El respaldo usa su propia URL y claves.
+  if(preferred==='codex'){
+    try{connections.push(aiConnection(env,false,true));}catch{}
+  }
+  try{connections.push(aiConnection(env,path==='/api/voz'));}catch(e){
+    if(!connections.length)return error(e.message,503);
+  }
   const headers={};
   const preview=path==='/api/preview';
   // La extracción compite con el razonamiento por el mismo presupuesto.
@@ -87,25 +96,27 @@ export async function groq(request,env,path){
       // Budget includes reasoning. The previous 1200-token cap could end before
       // a high-effort model produced its final answer. 4096 leaves room for input
       // within the free tier token window. Never send UI metadata upstream.
-      body={...(connection.groq?{reasoning_effort:effort,max_completion_tokens:4096,...(preview?{response_format:{type:'json_object'}}:{})}:{}),messages:[{role:'system',content:preview?previewInstructions():assistantInstructions+' Hoy en Argentina es '+new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date())+'.'},...messages.map(({role,content})=>({role,content}))]};
+      body={messages:[{role:'system',content:preview?previewInstructions():assistantInstructions+' Hoy en Argentina es '+new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date())+'.'},...messages.map(({role,content})=>({role,content}))]};
     }else{
       const file=(await request.formData()).get('file');
       if(!(file instanceof Blob)||file.size===0||file.size>8000000)return error('Usá un audio de hasta 8 MB.',400);
       // Groq expects multipart audio. Let fetch supply its matching boundary.
-      endpoint='audio/transcriptions'; body=new FormData();body.append('file',file,file.name);body.append('model',connection.models[0]);body.append('language','es');body.append('prompt','Logística rural en Santa Fe, Argentina. Armstrong, Las Parejas, estancias, retiro y entrega.');
+      endpoint='audio/transcriptions'; body=new FormData();body.append('file',file,file.name);body.append('model',connections[0].models[0]);body.append('language','es');body.append('prompt','Logística rural en Santa Fe, Argentina. Armstrong, Las Parejas, estancias, retiro y entrega.');
     }
   }catch{return error('No se pudo leer el mensaje o audio.',400);}
   // Audio stays on Whisper. Chat and notice extraction share the same cascade.
   // El punto de partida aleatorio reparte solicitudes entre instancias del
   // Worker sin estado compartido. El orden circular visita cada clave una vez.
-  const keys=connection.keys;
-  const start=keys.length>1?Math.floor(Math.random()*keys.length):0;
-  const routes=keys.map((_,offset)=>({key:keys[(start+offset)%keys.length],models:connection.models}));
+  const routes=connections.flatMap(connection=>{
+    const {keys,models}=connection;
+    const start=keys.length>1?Math.floor(Math.random()*keys.length):0;
+    return keys.map((_,offset)=>({connection,key:keys[(start+offset)%keys.length],models}));
+  });
   // Una cuota de Groq puede afectar sólo a un modelo. Probamos primero las
   // demás claves, pero conservamos los modelos omitidos como último recurso.
   const initialRoutes=routes.length;
   let failure='No se pudo conectar con el proveedor.';
-  for(const [index,{key,models}] of routes.entries()){
+  for(const [index,{connection,key,models}] of routes.entries()){
     headers.Authorization='Bearer '+key;
     for(const [modelIndex,model] of models.entries()){
       try{
@@ -113,14 +124,14 @@ export async function groq(request,env,path){
         // fallo HTTP y la clave y el cuerpo permanecen en el destino configurado.
         // GPT-OSS y Qwen usan parámetros diferentes para ocultar el razonamiento.
         const activeEffort=preview&&model.startsWith('openai/')?'medium':effort;
-        const reasoning=connection.groq?(model.startsWith('openai/')?{include_reasoning:false,reasoning_effort:activeEffort}:{reasoning_format:'hidden'}):{};
+        const reasoning=connection.groq?{max_completion_tokens:4096,reasoning_effort:activeEffort,...(preview?{response_format:{type:'json_object'}}:{}),...(model.startsWith('openai/')?{include_reasoning:false}:{reasoning_format:'hidden'})}:{};
         const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model,...reasoning}):body,signal:AbortSignal.timeout(45000)});
         if(!r.ok){
           failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
           if(r.status===401||r.status===403)break;
           if(r.status===429&&index+1<initialRoutes){
             const remaining=models.slice(modelIndex+1);
-            if(remaining.length)routes.push({key,models:remaining});
+            if(remaining.length)routes.push({connection,key,models:remaining});
             break;
           }
           continue;

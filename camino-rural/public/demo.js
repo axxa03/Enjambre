@@ -139,7 +139,7 @@ el('close-chat-roads').onclick=()=>{
 async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='chat'?d:d.text;}
 function renderChat(){
   const container=el('messages');container.replaceChildren();
-  const names={'qwen/qwen3.8-27b':'Qwen 3.8 27B','openai/gpt-oss-120b':'GPT-OSS 120B','openai/gpt-oss-20b':'GPT-OSS 20B'};
+  const names={'codex-cli':'Codex CLI · GPT-6.1 Terra Medium','qwen/qwen3.8-27b':'Groq · Qwen 3.8 27B','openai/gpt-oss-120b':'Groq · GPT-OSS 120B','openai/gpt-oss-20b':'Groq · GPT-OSS 20B'};
   for(const message of history){
     const row=document.createElement('div');row.className=message.role==='user'?'chat-message chat-user':'chat-message';
     // Model output is untrusted text, never HTML. Metadata stays separate from
@@ -161,7 +161,7 @@ el('send').onclick=async()=>{
   el('send').disabled=true;setNotice('feedback','Consultando…','loading');
   try{
     const user={role:'user',content};
-    const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
+    const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json','X-Chat-Provider':el('chat-provider')?.value||'codex'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
     history.push(user,{role:'assistant',content:answer.text,model:answer.model});
     // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
     if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
