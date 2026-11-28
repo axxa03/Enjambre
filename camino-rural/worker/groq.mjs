@@ -1,6 +1,6 @@
 // Groq currently supports up to high for Qwen; xhigh is not accepted for this model.
 const CHAT_MODELS=['qwen/qwen3.8-27b','openai/gpt-oss-120b'];
-const CHAT_PROMPT_VERSION='rural-2026-11-28-p';
+const CHAT_PROMPT_VERSION='rural-2026-11-28-q';
 // La ficha aporta los datos técnicos al revisar el aviso. Nombrarla alcanza para seguir conversando.
 const tripVehicleInstructions='En una oferta aceptá referencias naturales como «voy en mi Toyota Hilux», «voy en la chata» o «voy en el camión». Si coincide con una sola ficha guardada, tomalo como elección y usá sus datos de combustible y consumo. Si hay varias coincidencias, pedí elegir por nombre con una sola pregunta corta. Jamás pidas ni muestres un ID, código o identificador interno de la ficha.  Si todavía no hay ficha, recordá el vehículo y seguí armando el viaje; al revisar, indicá que hace falta la ficha para publicar. Durante el armado no pidas marca, modelo, tipo, combustible y consumo como cuestionario. Si aún no dijo qué usa y hace falta preguntarlo, decí «¿En qué vas?». ';
 // Un alta explícita usa el mismo chat y la misma revisión que un aviso.
@@ -41,7 +41,12 @@ function validPreview(ficha){
       [ficha.lengthM,ficha.widthM,ficha.heightM].every(value=>Number.isFinite(value)&&value>0)&&
       ficha.cargo?.safety==='ordinaria'&&Boolean(ficha.cargo.category)&&Array.isArray(ficha.cargo.needs);
   }
-  return Boolean(ficha.vehicleId)&&Array.isArray(ficha.loads)&&Number.isFinite(ficha.minimumFee)&&
+  // Las estancias del mapa nombran un único acceso. En cambio, dos puntos
+  // distintos dentro de Armstrong sí pueden compartir el nombre de localidad.
+  const origin=ficha.origin.trim().toLowerCase();
+  const repeatsEstate=ficha.returnToStart&&origin===ficha.destination.trim().toLowerCase()&&
+    ['la querencia','la esperanza','los aromos','el molino'].includes(origin);
+  return !repeatsEstate&&Boolean(ficha.vehicleId)&&Array.isArray(ficha.loads)&&Number.isFinite(ficha.minimumFee)&&
     typeof ficha.returnToStart==='boolean'&&(!ficha.returnToStart||
       (typeof ficha.returnStart==='string'&&ficha.start<ficha.returnStart&&ficha.returnStart<ficha.end));
 }
@@ -133,13 +138,19 @@ export async function groq(request,env,path){
                 ficha={...order,cargo:{safety,category,needs}};
                 text=JSON.stringify(ficha);
               }
+              // Sin paradas explícitas, el servidor usa el origen confirmado
+              // en el mapa como retiro ordinario. Un array vacío corta ese flujo.
+              if(ficha?.kind==='pedido'&&Array.isArray(ficha.pickups)&&!ficha.pickups.length){
+                delete ficha.pickups;
+                text=JSON.stringify(ficha);
+              }
               if(!validPreview(ficha))throw Error('Ficha inválida');
             }catch{
               failure='La ficha llegó en un formato inválido. Intentá nuevamente.';
               // El respaldo recibe una instrucción de corrección sin reutilizar
               // texto del proveedor ni pedir nuevamente datos al usuario.
               const system=body.messages[0];
-              const correction=' Reintentá la extracción. Para pedido, devolvé cargo anidado con safety, category y needs, además de quantity y las tres dimensiones. Para oferta, incluí returnToStart, returnStart si corresponde, vehicleId, minimumFee y loads. Si falta un dato confirmado, devolvé missing en lugar de una ficha parcial.';
+              const correction=' Reintentá la extracción. Para pedido, devolvé cargo anidado con safety, category y needs, además de quantity y las tres dimensiones. Para oferta, incluí returnToStart, returnStart si corresponde, vehicleId, minimumFee y loads. El destination de una ida y vuelta es el destino de ida, antes del regreso. Si falta un dato confirmado, devolvé missing en lugar de una ficha parcial.';
               if(!system.content.endsWith(correction))system.content+=correction;
               continue;
             }

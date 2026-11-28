@@ -44,6 +44,13 @@ try{
   const flattened=await run([completion(JSON.stringify({...order,...validOrder.cargo}))],'/api/preview');
   assert.deepEqual(JSON.parse(flattened.data.text),validOrder);
   assert.equal(flattened.calls.length,1);
+  const ordinary=await run([completion(JSON.stringify({...validOrder,pickups:[]}))],'/api/preview');
+  assert.deepEqual(JSON.parse(ordinary.data.text),validOrder);
+  const trip={...order,kind:'oferta',origin:'La Querencia',destination:'Armstrong',returnToStart:true,
+    returnStart:'2099-01-01T16:00',vehicleId:'hilux',minimumFee:0,loads:[]};
+  const samePoint=await run([completion(JSON.stringify({...trip,destination:trip.origin})),completion(JSON.stringify(trip))],'/api/preview');
+  assert.equal(samePoint.data.model,fallback);
+  assert.deepEqual(JSON.parse(samePoint.data.text),trip);
   const corrected=await run([completion(JSON.stringify(order)),completion(JSON.stringify(validOrder))],'/api/preview');
   assert.equal(corrected.data.model,fallback);
   assert.equal(corrected.data.reasoning_effort,'medium');
