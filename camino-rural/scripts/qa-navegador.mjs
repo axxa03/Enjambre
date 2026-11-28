@@ -151,6 +151,11 @@ try{
       assert.equal(await page.locator('#point-destination').inputValue(),'Tranquera verde frente al molino');
       assert.equal(await page.locator('#confirm-points').isChecked(),false);
       assert.equal(await page.locator('#publish').isDisabled(),true);
+      assert.match(await page.locator('#summary').innerText(),/Urgencia normal/);
+      await click(page,'Consultar ofertas preliminares');
+      await page.locator('#draft-offers li').first().waitFor();
+      assert.match(await page.locator('#draft-offers').innerText(),/Estimaciones.*Publicá el pedido/);
+      assert.equal(await page.locator('#publish').isDisabled(),true);
     }
     if(prompt==='Ofrecer viaje'){
       const summary=await page.locator('#summary').innerText();

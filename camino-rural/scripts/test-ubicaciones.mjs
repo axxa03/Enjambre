@@ -6,7 +6,7 @@ import vm from 'node:vm';
 // demanda para cubrir permisos, correcciones manuales y callbacks tardíos.
 const elements=new Map(), values=new Map(), requests=[];
 const el=id=>{
-  if(!elements.has(id))elements.set(id,{value:'',textContent:'',append(){},replaceChildren(){}});
+  if(!elements.has(id))elements.set(id,{value:'',textContent:'',append(){},replaceChildren(){},remove(){},setAttribute(){}});
   return elements.get(id);
 };
 const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};

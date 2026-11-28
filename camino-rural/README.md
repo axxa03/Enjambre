@@ -31,6 +31,7 @@ Al marcar los dos puntos de un viaje, la misma vista previa consulta y dibuja la
 
 La vista previa de una oferta muestra el límite del vehículo, la ocupación por sector y el espacio libre en kilos y metros cúbicos. La carga propia de un sector cerrado consume capacidad global. El servidor aplica la misma regla al preparar el borrador y al publicar.
 
+Desde un pedido con los puntos marcados, el vecino puede consultar ofertas preliminares antes de publicar. El servidor aplica las reglas de carga, horarios, rutas y tarifas y omite las ubicaciones privadas de los viajes. La consulta no registra el pedido, no avisa a otros perfiles y no inicia la negociación. Se verifica la disponibilidad al elegir una oferta publicada.
 
 El índice 1 del viaje es la parada de compras: la comparación base debe conservarla incluso cuando salida y regreso coinciden. Quitar entregas no elimina esa parada. Arrastrar el origen mueve también el regreso si ambos seguían coincidiendo. El radio máximo de ajuste de OSRM es 75 m para impedir que un clic en medio del campo se convierta silenciosamente en una parada sobre una ruta distante. El modo de retiro por vecino es una alternativa manual de demostración, sin asignación automática de pedidos.
 

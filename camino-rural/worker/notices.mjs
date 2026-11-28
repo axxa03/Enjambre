@@ -1,15 +1,77 @@
 import {checkDeclaration,cargoClasses,cargoConditions} from './cargo.mjs';
-import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads} from './bookings.mjs';
+import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads,IncompatibleOffer,previewTripQuote} from './bookings.mjs';
 import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
 import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
+import {NoFeasibleRoute} from './planner.mjs';
 // Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
 function town(value){
   return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').replace(/^amstromg$/,'armstrong');
 }
 const invalid=(message,status=400)=>Response.json({error:message},{status});
-export async function notices(request,env){
+const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
+
+function orderCapacity(n,policy,estimateConfirmed){
+  if(!Number.isSafeInteger(n.quantity)||n.quantity<1||![n.lengthM,n.widthM,n.heightM].every(positiveMeasure))throw Error('Indicá cantidad y tres dimensiones positivas por unidad.');
+  // La cotización preliminar también reserva el máximo estimado. La
+  // confirmación explícita se exige al publicar, nunca al consultar precios.
+  const measures={kg:n.kg,lengthM:n.lengthM,widthM:n.widthM,heightM:n.heightM};
+  let estimate=null;
+  if(n.estimate!=null){
+    const bounds=n.estimate;
+    if(typeof bounds!=='object'||Array.isArray(bounds)||!Object.keys(bounds).length||
+       Object.entries(bounds).some(([key,value])=>!Object.hasOwn(measures,key)||!positiveMeasure(value)||value<=measures[key])||!estimateConfirmed)
+      throw Error('Confirmá un máximo mayor que cada medida estimada antes de publicar.');
+    estimate={reported:{...measures},bounds:{...bounds}};
+    Object.assign(measures,bounds);
+  }
+  if(!positiveMeasure(measures.kg)||measures.kg>100000)throw Error('Revisá el peso máximo del pedido.');
+  const volume=n.quantity*measures.lengthM*measures.widthM*measures.heightM;
+  if(!positiveMeasure(volume))throw Error('Revisá el volumen total.');
+  if(n.partiallyDeclared!==undefined&&typeof n.partiallyDeclared!=='boolean')throw Error('Revisá si el contenido está parcialmente declarado.');
+  const cargo=checkDeclaration(n.cargo,policy),pickups=orderStops(n);
+  return {kg:measures.kg,volume,details:{cargo,pickups,estimate,partiallyDeclared:n.partiallyDeclared===true,quantity:n.quantity,
+    lengthM:measures.lengthM,widthM:measures.widthM,heightM:measures.heightM,urgency:'Normal'}};
+}
+
+async function draftOffers(request,env,owner){
+  if(request.method!=='POST')return invalid('Método no admitido.',405);
+  let input;
+  try{input=await request.json();}catch{return invalid('El borrador no contiene JSON válido.');}
+  const n=input?.draft,offset=input?.offset??0;
+  if(n?.kind!=='pedido'||!Number.isSafeInteger(offset)||offset<0||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
+      !validPoint(n.coordinates?.origin)||!validPoint(n.coordinates?.destination))return invalid('Revisá el retiro y la entrega del borrador.');
+  const starts=argentinaInstant(n.start),ends=argentinaInstant(n.end),now=Date.now();
+  if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<now)return invalid('Revisá la ventana horaria del pedido.');
+  await ensureBookings(env.DB);
+  const policy=await currentPolicy(env.DB);
+  let capacity;
+  try{capacity=orderCapacity(n,policy,true);}catch(error){return invalid(error.message);}
+  const order={...capacity.details,kind:'pedido',id:crypto.randomUUID(),owner,starts,ends,kg:capacity.kg,volume:capacity.volume,
+    pickup:n.coordinates.origin,delivery:n.coordinates.destination};
+  // Una página acota las consultas viales por solicitud. Continuar no vuelve
+  // a consultar los viajes de la página anterior y mantiene el borrador local.
+  const pageSize=3;
+  const {results}=await env.DB.prepare(`SELECT t.*,c.volume_m3 AS volume,c.details FROM notices t JOIN notice_capacity c ON c.notice_id=t.id
+    WHERE t.kind='oferta' AND t.owner<>? AND t.starts>? AND max(t.starts,?)<=min(t.ends,?) AND t.kg>=? AND c.volume_m3>=?
+      AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=t.id AND p.phase IN ('en curso','cancelado','finalizado'))
+    ORDER BY t.starts,t.id LIMIT ? OFFSET ?`).bind(owner,now,starts,ends,order.kg,order.volume,pageSize+1,offset).all();
+  const origin=town(n.origin),destination=town(n.destination),offers=[];
+  let unverified=0;
+  for(const {details,...record} of results.slice(0,pageSize)){
+    const trip={...JSON.parse(details),...record};
+    if(!trip.vehicle)continue;
+    const same=trip.origin===origin&&trip.destination===destination;
+    const reverse=trip.returnToStart&&trip.origin===destination&&trip.destination===origin;
+    if(!same&&!reverse&&orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,policy.corridorKm)===null)continue;
+    try{offers.push(await previewTripQuote(env.DB,env,trip,order,policy));}
+    catch(error){if(!(error instanceof NoFeasibleRoute)&&!(error instanceof IncompatibleOffer))unverified++;}
+  }
+  return Response.json({offers,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
+}
+
+export async function notices(request,env,previewOnly=false){
   const owner=request.headers.get('X-Notebook');
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner||''))return invalid('Falta el identificador privado de este navegador.');
   if(!env.DB)return invalid('La base de avisos todavía no está disponible.',503);
@@ -22,6 +84,7 @@ export async function notices(request,env){
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_capacity(notice_id TEXT PRIMARY KEY, volume_m3 REAL NOT NULL, details TEXT NOT NULL)').bind().run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS vehicles(owner TEXT NOT NULL,id TEXT NOT NULL,profile TEXT NOT NULL,PRIMARY KEY(owner,id))').bind().run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notice_phases(id TEXT PRIMARY KEY,phase TEXT NOT NULL)').bind().run();
+  if(previewOnly)return draftOffers(request,env,owner);
   if(request.method==='POST'){
     let n;
     try { n=await request.json(); } catch { return invalid('El aviso no contiene JSON válido.'); }
@@ -41,7 +104,6 @@ export async function notices(request,env){
     const existing=await env.DB.prepare('SELECT owner FROM notices WHERE id=?').bind(n.id).all();
     if(existing.results.length && existing.results[0].owner!==owner)return invalid('Identificador en uso.',409);
     const coordinates=n.coordinates;
-    const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
     if(!existing.results.length&&(!validPoint(coordinates?.origin)||!validPoint(coordinates?.destination)))return invalid('Marcá el origen y el destino en el mapa.');
     const context={};
     if(n.context!=null){
@@ -79,29 +141,9 @@ export async function notices(request,env){
         const route=routeResponse.ok?(await routeResponse.json()).route:null;
         capacity={volume:free.volumeM3,details:{returnStarts,baseGeometry:route?.geometry?.coordinates??null,baseDistanceM:route?.distance??null,vehicle,vehicleId:n.vehicleId,loads:n.loads,minimumFee:n.minimumFee,returnToStart:n.returnToStart===true}};
       }else{
-        if(!Number.isSafeInteger(n.quantity)||n.quantity<1||![n.lengthM,n.widthM,n.heightM].every(positiveMeasure))return invalid('Indicá cantidad y tres dimensiones positivas por unidad.');
-        // El vecino confirma una cota superior para cada medida estimada.
-        // Conservamos la estimación original para distinguirla del espacio reservado.
-        const measures={kg:n.kg,lengthM:n.lengthM,widthM:n.widthM,heightM:n.heightM};
-        let estimate=null;
-        if(n.estimate!==undefined && n.estimate!==null){
-          const bounds=n.estimate;
-          if(!bounds || typeof bounds!=='object' || Array.isArray(bounds) || !Object.keys(bounds).length ||
-             Object.entries(bounds).some(([key,value])=>!Object.hasOwn(measures,key) || !positiveMeasure(value) || value<=measures[key]) ||
-             n.estimateConfirmed!==true)return invalid('Confirmá un máximo mayor que cada medida estimada antes de publicar.');
-          estimate={reported:{...measures},bounds:{...bounds}};
-          Object.assign(measures,bounds);
-        }
-        reservedKg=measures.kg;
-        if(reservedKg>100000)return invalid('Revisá el peso máximo del pedido.');
-        const volume=n.quantity*measures.lengthM*measures.widthM*measures.heightM;
-        if(!Number.isFinite(volume)||volume<=0)return invalid('Revisá el volumen total.');
-        let pickups;
-        try{pickups=orderStops(n);}catch(error){return invalid(error.message);}
-        if(n.partiallyDeclared!==undefined&&typeof n.partiallyDeclared!=='boolean')return invalid('Revisá si el contenido está parcialmente declarado.');
-        let cargo;
-        try{cargo=checkDeclaration(n.cargo,await currentPolicy(env.DB));}catch(e){return invalid(e.message);}
-        capacity={volume,details:{cargo,pickups,estimate,neighborHome,partiallyDeclared:n.partiallyDeclared===true,quantity:n.quantity,lengthM:measures.lengthM,widthM:measures.widthM,heightM:measures.heightM,urgency:'Normal'}};
+        try{capacity=orderCapacity(n,await currentPolicy(env.DB),n.estimateConfirmed===true);}catch(error){return invalid(error.message);}
+        reservedKg=capacity.kg;
+        capacity.details.neighborHome=neighborHome;
       }
     }
     if(capacity)capacity.details.context=context;

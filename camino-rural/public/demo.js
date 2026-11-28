@@ -419,7 +419,7 @@ el('preview').onclick=async()=>{
       el('summary').textContent+=' · Espacio disponible: '+measure.format(capacity.free.kg)+' kg y '+measure.format(capacity.free.volumeM3)+' m³';
       for(const c of data.loads||[])el('summary').textContent+=' · '+c.name+': '+c.kg+' kg y '+c.volumeM3+' m³ ocupados ('+(c.available?'habilitado':'cerrado')+')';
     }else{
-      el('summary').textContent+=' · '+data.quantity+' unidad(es) de '+[data.lengthM,data.widthM,data.heightM].join(' × ')+' m';
+      el('summary').textContent+=' · '+data.quantity+' unidad(es) de '+[data.lengthM,data.widthM,data.heightM].join(' × ')+' m · Urgencia normal';
     }
     if(data.kind==='pedido' && data.estimate!=null){
       const labels={kg:'Peso total (kg)',lengthM:'Largo (m)',widthM:'Ancho (m)',heightM:'Alto (m)'};
@@ -483,6 +483,67 @@ let noticeMap;
 const locationPins={};
 const tripLocationHelp='Indicá desde dónde salís y cuál es tu destino personal.';
 let basePreviewLine,basePreviewRequest;
+let updateDraftOfferPoints=()=>{};
+
+function draftOfferControl(panel,draft){
+  const section=document.createElement('div'),button=document.createElement('button');
+  const results=document.createElement('ul'),status=document.createElement('output');
+  section.id='draft-offers';button.type='button';status.setAttribute('aria-live','polite');
+  section.append(button,status,results);panel.append(section);
+  let revision=0,offset=0,unverified=0,points=null;
+  button.onclick=async()=>{
+    const current=revision;
+    // Si falló el proveedor en alguna página, un recorrido nuevo vuelve a
+    // verificar todos los candidatos y evita duplicar las filas anteriores.
+    if(offset===null){offset=0;unverified=0;results.replaceChildren();}
+    button.disabled=true;
+    status.textContent='Verificando viajes compatibles…';
+    // Solo viajan los puntos del traslado. El alias y el domicilio opcional
+    // del vecino se completan aparte y no intervienen en la cotización.
+    const {origin,destination}=draft.coordinates;
+    const {kind,start,end,kg,quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared}=draft;
+    try{
+      const response=await fetch('/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
+        body:JSON.stringify({offset,draft:{kind,start,end,kg,quantity,lengthM,widthM,heightM,estimate,pickups,cargo,partiallyDeclared,
+          origin:draft.origin,destination:draft.destination,coordinates:{origin,destination}}})});
+      const data=await response.json();
+      if(current!==revision||pending!==draft)return;
+      if(!response.ok)throw Error(data.error);
+      const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
+      const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
+      const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
+      for(const offer of data.offers){
+        const option=document.createElement('li');
+        option.textContent=offer.origin+' → '+offer.destination+' · Salida '+dateTime.format(offer.starts)+
+          ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
+          (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
+        results.append(option);
+      }
+      offset=data.nextOffset;
+      unverified+=data.unverified;
+      status.textContent=(results.children.length?'Estimaciones. Publicá el pedido para elegir una oferta.':offset===null?'Sin ofertas verificadas por ahora.':'Hay más viajes para consultar.')+
+        (unverified?' No se pudieron verificar '+unverified+' viajes.':'');
+      button.hidden=offset===null&&!unverified;
+      button.textContent=offset===null?'Reintentar búsqueda':'Consultar más viajes';
+    }catch(error){if(current===revision&&pending===draft)status.textContent=error.message;}
+    finally{if(current===revision&&pending===draft)button.disabled=false;}
+  };
+  return ()=>{
+    const {origin,destination}=draft.coordinates;
+    const next=JSON.stringify([origin,destination,...(draft.pickups??[]).slice(1).map(stop=>stop.point)]);
+    if(next===points)return;
+    points=next;
+    revision++;
+    offset=0;
+    unverified=0;
+    results.replaceChildren();
+    status.textContent='';
+    button.textContent='Consultar ofertas preliminares';
+    section.hidden=!origin||!destination||(draft.pickups??[]).slice(1).some(stop=>!stop.point);
+    button.hidden=false;
+    button.disabled=false;
+  };
+}
 
 async function refreshBasePreview(){
   basePreviewRequest?.abort();
@@ -533,12 +594,13 @@ function setNoticePoint(key,lat,lng){
   }
   const input=el('point-'+key);
   if(extra){
-    input.textContent=lat.toFixed(6)+', '+lng.toFixed(6);el('confirm-points').checked=false;el('publish').disabled=true;savePreview();return;
+    input.textContent=lat.toFixed(6)+', '+lng.toFixed(6);el('confirm-points').checked=false;el('publish').disabled=true;savePreview();updateDraftOfferPoints();return;
   }
   if(!input.value.trim()||/^-?[\d.]+, -?[\d.]+$/.test(input.value))input.value=lat.toFixed(6)+', '+lng.toFixed(6);
   input.oninput();
   el('location-status').textContent=label+' marcado.';
   if(pending.kind==='oferta')void refreshBasePreview();
+  if(key==='origin'||key==='destination')updateDraftOfferPoints();
 }
 function prepareEndpoints(data){
   const panel=el('locations');
@@ -660,6 +722,9 @@ function prepareEndpoints(data){
     };
   }
   el('location-status').textContent='';
+  el('draft-offers')?.remove();
+  updateDraftOfferPoints=trip?()=>{}:draftOfferControl(panel,pending);
+  updateDraftOfferPoints();
   el('confirm-points').onchange=()=>{
     const ready=['origin','destination'].every(key=>el('point-'+key).value.trim()&&pending?.coordinates[key])&&(pending.pickups||[]).slice(1).every(p=>Array.isArray(p.point));
     if(data.kind==='pedido'&&el('point-home').value.trim()&&!pending.coordinates.home){

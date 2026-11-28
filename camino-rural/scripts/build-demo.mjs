@@ -31,6 +31,7 @@ export default {async fetch(request,env){
  if(path==='/api/vehicles')return vehicles(request,env);
  if(path==='/api/vehicles/capacity')return vehicles(request,env,true);
  if(path==='/api/notices')return notices(request,env);
+ if(path==='/api/notices/preview-offers')return notices(request,env,true);
  if(path==='/api/history'||path==='/api/chat')return recordedChat(request,env,path);
  if(path==='/api/preview'||path==='/api/voz')return groq(request,env,path);
  if(path==='/')return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});

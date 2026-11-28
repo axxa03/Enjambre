@@ -57,7 +57,24 @@ try{
   await call('/api/vehicles/capacity',driver,{...previewCapacity,kg:36},400);
   await call('/api/vehicles/capacity',neighbor,previewCapacity,404);
   await registerBay({...compartment,lengthM:1,widthM:.9,heightM:.8},200);
-  await call('/api/notices',driver,trip);await call('/api/notices',neighbor,order);
+  await call('/api/notices',driver,trip);
+  const preview=await call('/api/notices/preview-offers',neighbor,{draft:order});
+  assert.equal(preview.offers.length,1);
+  assert.ok(preview.offers[0].amount>0&&preview.offers[0].deliveryAt>=tripStart);
+  assert.ok(!('owner' in preview.offers[0])&&!('geometry' in preview.offers[0]));
+  assert.deepEqual(await call('/api/notices/preview-offers',neighbor,{draft:order,offset:3}),{offers:[],unverified:0,nextOffset:null});
+  geometryUnavailable=true;
+  assert.deepEqual(await call('/api/notices/preview-offers',neighbor,{draft:order}),{offers:[],unverified:1,nextOffset:null});
+  geometryUnavailable=false;
+  assert.deepEqual((await call('/api/notices/preview-offers',driver,{draft:order})).offers,[]);
+  const largeEstimate={...order,estimate:{kg:55}};
+  assert.deepEqual((await call('/api/notices/preview-offers',neighbor,{draft:largeEstimate})).offers,[]);
+  // Buscar desde el borrador no publica, manda notificaciones ni inicia un turno.
+  for(const table of ['bookings','visible_quotes','match_events'])assert.equal(sqlite.prepare('SELECT count(*) AS qty FROM '+table).get().qty,0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS qty FROM notices WHERE kind='pedido'").get().qty,0);
+  await call('/api/notices',neighbor,order);
+  const consulted=await cmd(neighbor,{action:'consultar',trip:trip.id,shipment:order.id});
+  assert.equal(consulted.quote.amount,preview.offers[0].amount);
   // El mismo encuentro se ve desde ambos perfiles y queda una sola vez al recargar.
   for(const who of [driver,neighbor,neighbor]){
     await call('/api/notices',who);

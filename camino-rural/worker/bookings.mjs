@@ -109,15 +109,17 @@ export function selectCompartment(trip,order,booked,policy){
   }
   throw Error('El pedido no cabe en los sectores disponibles.');
 }
+export class IncompatibleOffer extends Error {}
 async function assess(db,env,trip,order,policy){
-  if(trip.kind!=='oferta'||order.kind!=='pedido'||trip.owner===order.owner)throw Error('Se necesita un viaje y un pedido de perfiles distintos.');
+  if(trip.kind!=='oferta'||order.kind!=='pedido'||trip.owner===order.owner)throw new IncompatibleOffer('Se necesita un viaje y un pedido de perfiles distintos.');
   const unavailable=await bookingRows(db,"SELECT id FROM notice_phases WHERE id IN (?,?) AND phase IN ('en curso','cancelado','finalizado')",trip.id,order.id);
-  if(unavailable.length)throw Error('El viaje o el pedido ya no admite solicitudes.');
-  if(trip.starts<=Date.now()||Math.max(trip.starts,order.starts)>Math.min(trip.ends,order.ends))throw Error('Los horarios no permiten incorporar el pedido.');
+  if(unavailable.length)throw new IncompatibleOffer('El viaje o el pedido ya no admite solicitudes.');
+  if(trip.starts<=Date.now()||Math.max(trip.starts,order.starts)>Math.min(trip.ends,order.ends))throw new IncompatibleOffer('Los horarios no permiten incorporar el pedido.');
   const tripRows=await bookingRows(db,'SELECT id,shipment,state,version,sector,amount FROM bookings WHERE trip=? ORDER BY rowid',trip.id);
   const confirmed=tripRows.filter(b=>activeLoads.includes(b.state));
   const items=await Promise.all(confirmed.map(async b=>({...await noticeRecord(db,b.shipment),sector:b.sector})));
-  const sector=selectCompartment(trip,order,items,policy);
+  let sector;
+  try{sector=selectCompartment(trip,order,items,policy);}catch(error){throw new IncompatibleOffer(error.message);}
   const plan=await logisticsRoute(trip,[...items,order],env);
   const individual=items.length?await logisticsRoute(trip,[order],env):plan;
   // Las confirmaciones concurrentes alteran esta suma monotónica. SQLite
@@ -125,19 +127,31 @@ async function assess(db,env,trip,order,policy){
   return {plan,individual,sector,revision:tripRows.reduce((n,b)=>n+b.version,0),income:confirmed.reduce((n,b)=>n+b.amount,0),minimum:trip.minimumFee};
 }
 
-async function priceOffer(db,env,trip,order,individual,policy){
+async function priceOffer(db,env,trip,order,individual,policy,saveBase=true){
   // Para confirmar o reprogramar se valida la matriz vial, sin volver a
   // calcular la tarifa ya acordada ni depender de la geometría para cotizar.
   if(!trip.baseGeometry?.length||trip.baseDistanceM==null){
     // Un aviso antiguo o publicado durante una caída fija su referencia en
     // la primera verificación. Dos consultas concurrentes reutilizan al ganador.
     const base=await verifiedRoad(individual.stops.filter(s=>!s.orderId),env);
-    await db.prepare(`UPDATE notice_capacity SET details=json_set(details,'$.baseGeometry',json(?),'$.baseDistanceM',?)
-      WHERE notice_id=? AND (json_extract(details,'$.baseGeometry') IS NULL OR json_extract(details,'$.baseDistanceM') IS NULL)`)
-      .bind(JSON.stringify(base.geometry.coordinates),base.distance,trip.id).run();
-    trip=await noticeRecord(db,trip.id);
+    if(saveBase){
+      await db.prepare(`UPDATE notice_capacity SET details=json_set(details,'$.baseGeometry',json(?),'$.baseDistanceM',?)
+        WHERE notice_id=? AND (json_extract(details,'$.baseGeometry') IS NULL OR json_extract(details,'$.baseDistanceM') IS NULL)`)
+        .bind(JSON.stringify(base.geometry.coordinates),base.distance,trip.id).run();
+      trip=await noticeRecord(db,trip.id);
+    }else trip={...trip,baseGeometry:base.geometry.coordinates,baseDistanceM:base.distance};
   }
   return transportQuote(trip,order,await individualDistance(trip,individual,env),policy);
+}
+
+// Cotizar un borrador reutiliza la evaluación vial y tarifaria completa. La
+// oferta preliminar no abre turnos ni fija la ruta base en la base de datos.
+export async function previewTripQuote(db,env,trip,order,policy){
+  const {individual}=await assess(db,env,trip,order,policy);
+  const quote=await priceOffer(db,env,trip,order,individual,policy,false);
+  return {amount:quote.amount,condition:quote.condition,starts:trip.starts,origin:trip.origin,destination:trip.destination,
+    extraKm:(quote.distances?quote.distances.inside+quote.distances.outside+quote.distances.delivery:individual.extraMeters)/1000,
+    deliveryAt:individual.stops.find(stop=>stop.orderId===order.id&&stop.label==='Entrega')?.arrival};
 }
 
 export async function expireBookings(db,now){
