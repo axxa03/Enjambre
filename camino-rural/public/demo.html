@@ -74,6 +74,13 @@ try {
 .activity-map{height:clamp(230px,42vh,410px);border-radius:12px;margin-block:12px}
 #armstrong-activity ol{padding-inline-start:24px}
 #armstrong-activity li p{margin-block:4px 14px}
+.activity-indicators{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:8px;margin-block:12px}
+.activity-indicators div{border:1px solid currentColor;border-radius:12px;padding:10px 12px}
+.activity-indicators dd{font-size:1.4rem;font-weight:700;margin:4px 0 0}
+@media(min-width:850px){
+  .activity-details:has(.activity-map:not([hidden])){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+  .activity-details:has(.activity-map:not([hidden])) ol{max-height:clamp(230px,42vh,410px);overflow:auto}
+}
 /* Los mapas conservan su propio contexto de apilado para los controles de Leaflet. */
 :is(#map,#notice-map,.inline-map){border-radius:var(--radius-card);background:var(--bg-secondary);isolation:isolate}
 #map{height:clamp(300px,50vh,520px)}

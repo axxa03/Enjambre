@@ -141,10 +141,12 @@ try{
   const step=simulation.getByRole('button',{name:'Avanzar un paso'});
   while(await step.isEnabled())await step.click();
   assert.match(await simulation.getByRole('status').innerText(),/Finalizada/);
+  assert.deepEqual(await simulation.locator('dd').allTextContents(),['1','1','1','1']);
   await simulation.getByText(/notificaci/i).first().waitFor();
   await simulation.getByRole('button',{name:'Reiniciar escenario'}).click();
   assert.match(await simulation.getByRole('status').innerText(),/Lista para iniciar/);
   assert.equal(await simulation.locator('li').count(),0);
+  assert.deepEqual(await simulation.locator('dd').allTextContents(),['0','0','0','0']);
   assert.equal(await neighbor.locator('.trip-economics').count(),0);
   assert.equal((await worker.fetch(new Request(base+'/trip-economics.js'),env)).status,404);
   assert.equal((await worker.fetch(new Request(base+'/api/admin/economics/sample'),env)).status,403);

@@ -37,13 +37,31 @@ export function mountArmstrongActivity(container, leaflet) {
   actions.className = 'bar';
   const status = element('p');
   status.setAttribute('role', 'status');
+  const indicators = element('dl');
+  indicators.className = 'activity-indicators';
+  indicators.setAttribute('aria-label', 'Indicadores de la demostración');
+  const totals = new Map([
+    ['Viaje publicado', 'Viajes publicados'],
+    ['Pedido publicado', 'Pedidos publicados'],
+    ['Traslado confirmado', 'Traslados confirmados'],
+    ['Aviso de camino', 'Avisos de caminos'],
+  ].map(([type, label]) => {
+    const card = element('div');
+    const value = element('dd', '0');
+    card.append(element('dt', label), value);
+    indicators.append(card);
+    return [type, value];
+  }));
   const activity = element('ol');
   activity.setAttribute('aria-label', 'Actividad simulada');
   const mapNode = element('div');
   mapNode.className = 'activity-map';
   mapNode.setAttribute('aria-label', 'Mapa de la demostración');
   mapNode.hidden = true;
-  container.append(actions, status, mapNode, activity);
+  const details = element('div');
+  details.className = 'activity-details';
+  details.append(mapNode, activity);
+  container.append(actions, status, indicators, details);
   let index = 0;
   let timer;
   let map, layers, capture;
@@ -71,6 +89,12 @@ export function mountArmstrongActivity(container, leaflet) {
     step.disabled = running || index === timeline.length;
     const state = running ? 'En marcha' : index === timeline.length ? 'Finalizada' : index ? 'En pausa' : 'Lista para iniciar';
     status.textContent = 'DEMOSTRACIÓN · ' + state + ' · ' + index + ' de ' + timeline.length + ' pasos';
+    // Derivar los totales de los pasos visibles mantiene sincronizados el
+    // relato y los indicadores al pausar, avanzar o reiniciar el escenario.
+    const completed = timeline.slice(0, index);
+    for (const [type, value] of totals) {
+      value.textContent = String(completed.filter(event => event.type === type).length);
+    }
   }
 
   function drawMap(event) {
