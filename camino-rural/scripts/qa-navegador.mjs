@@ -1,25 +1,34 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import './build-demo.mjs';
 
-// Cada ejecución arranca sin usuarios ni avisos. El servidor ejercita el Worker
-// publicado y la misma interfaz SQL que usa la demo local.
+// Cada ejecución arranca sin usuarios ni avisos. Chrome ejecuta el sitio real
+// y las solicitudes se entregan al Worker compilado con el adaptador SQLite.
 process.env.CAMINO_DEMO_DB=':memory:';
 const {DB}=await import('./demo-db.mjs');
 const {default:worker}=await import('../dist/server/index.js');
+// Contrastamos el changelog con la versión del mismo Worker. VERSION puede
+// cambiar en el espacio compartido mientras Chrome completa el recorrido.
+const {version: testedVersion}=await (await worker.fetch(new Request('https://qa.invalid/api/version'),{DB})).json();
 const qa=createRequire(new URL('../.sites-runtime/browser-qa/bootstrap.cjs',import.meta.url));
 const {chromium}=qa('playwright-core');
 const leaflet=path.dirname(qa.resolve('leaflet'));
-const env={DB,LOGISTICS_ADMIN_TOKEN:crypto.randomUUID(),AI_CHAT_BASE_URL:'https://ia.invalid',AI_CHAT_MODEL:'fixture',AI_CHAT_API_KEY:'local',OSRM_BASE_URL:'https://rutas.invalid'};
+const env={DB,LOGISTICS_ADMIN_TOKEN:crypto.randomUUID(),AI_CHAT_BASE_URL:'https://ia.invalid',AI_CHAT_MODEL:'fixture',AI_CHAT_API_KEY:'local',AI_AUDIO_BASE_URL:'https://voz.invalid',AI_AUDIO_MODEL:'fixture',AI_AUDIO_API_KEY:'local',OSRM_BASE_URL:'https://rutas.invalid'};
 const common={origin:'A',destination:'B',start:'2099-01-10T10:00',end:'2099-01-10T12:00'};
 const vehicle={type:'camioneta',brand:'Demo',model:'A',fuel:'gasoil',litersPer100Km:10,maxKg:60,volumeM3:3,lengthM:4,widthM:2,heightM:2,restrictions:[],compartments:[{name:'caja',maxKg:60,volumeM3:3}]};
 const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=','base64');
-// Sólo se simulan proveedores externos. Ningún endpoint de Camino Rural se intercepta.
+// Los proveedores externos se simulan; cada endpoint de Enjambre Rural se ejecuta en el Worker.
 globalThis.fetch=async(uri,opts)=>{
   const url=new URL(uri);
+  if(url.hostname==='voz.invalid'){
+    assert.equal(url.pathname,'/audio/transcriptions');
+    const file=opts.body.get('file');
+    assert.ok(file.size>0&&file.type.startsWith('audio/'));
+    assert.equal(opts.body.get('language'),'es');
+    return Response.json({text:'una caja'});
+  }
   if(url.hostname==='ia.invalid'){
     const messages=JSON.parse(opts.body).messages, prompt=messages.at(-1).content;
     let data;
@@ -42,35 +51,60 @@ globalThis.fetch=async(uri,opts)=>{
   }
   return Response.json({code:'Ok',routes:[{distance:1200,duration:120,geometry:{type:'LineString',coordinates:coords}}]});
 };
-const server=http.createServer(async(req,res)=>{
-  try{
-    const chunks=[];for await(const part of req)chunks.push(part);
-    const result=await worker.fetch(new Request('http://localhost'+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}),env);
-    res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
-  }catch(e){res.writeHead(500);res.end(e.message);}
-});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const base='http://127.0.0.1:'+server.address().port;
+// localhost habilita GPS y micrófono en Chrome. Playwright entrega las
+// solicitudes dentro del proceso de prueba, sin escuchar en un puerto.
+const base='http://localhost';
+const leafletCdn='https://unpkg.com/leaflet@1.9.4/dist/';
 let browser;
 const errors=[];
 try{
-  browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_BIN,headless:true});
+  browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_BIN,headless:true,args:['--use-fake-device-for-media-stream']});
   async function profile(width){
-    const context=await browser.newContext({viewport:{width,height:840},permissions:['geolocation']});
-    await context.route('https://**',async route=>{
-      const url=new URL(route.request().url());
-      if(url.hostname==='unpkg.com'&&url.pathname.startsWith('/leaflet@1.9.4/dist/')){
-        return route.fulfill({path:path.join(leaflet,url.pathname.split('/dist/')[1])});
+    const context=await browser.newContext({viewport:{width,height:840},permissions:['geolocation','microphone']});
+    await context.route(base+'/**',async route=>{
+      const request=route.request();
+      const {pathname}=new URL(request.url());
+      if(pathname.startsWith('/qa-leaflet/')){
+        return route.fulfill({path:path.join(leaflet,pathname.slice('/qa-leaflet/'.length))});
       }
-      return route.fulfill({contentType:'image/png',body:pixel});
+      const result=await worker.fetch(new Request(request.url(),{
+        method:request.method(),headers:request.headers(),body:request.postDataBuffer()??undefined
+      }),env);
+      // Se usa la misma versión de Leaflet desde la instalación del test.
+      // Así Chrome puede dibujar aunque la red bloquee el CDN de la demo.
+      const body=pathname==='/'?(await result.text()).replaceAll(leafletCdn,'/qa-leaflet/'):Buffer.from(await result.arrayBuffer());
+      await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body});
     });
+    await context.route('https://**',route=>route.fulfill({contentType:'image/png',body:pixel}));
     const page=await context.newPage();page.setDefaultTimeout(6000);
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(base);
+    assert.equal(await page.evaluate(()=>typeof window.L?.map),'function','Chrome debe cargar Leaflet para verificar los mapas');
     return page;
   }
   const driver=await profile(1100), neighbor=await profile(390);
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
+  const simulation=neighbor.locator('#simulador');
+  await simulation.getByRole('table').waitFor();
+  assert.match(await simulation.getByRole('status').innerText(),/7\.491,60.*más/);
+  await simulation.getByLabel('Vehículo de ejemplo').selectOption('pickup');
+  assert.equal(await simulation.getByLabel('Asfalto (L/100 km)').inputValue(),'9');
+  await simulation.getByLabel('Vehículo de ejemplo').selectOption('truck');
+  assert.equal(await simulation.getByLabel('Combustible (ARS/L)').inputValue(),'2449');
+  await simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)').fill('50');
+  assert.match(await simulation.getByRole('status').innerText(),/superan la distancia/);
+  await simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)').fill('10');
+  await simulation.getByRole('table').waitFor();
+  assert.ok(await neighbor.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  // Chrome genera el sonido: probamos MediaRecorder, multipart y la edición
+  // del borrador sin activar el micrófono físico ni enviar audio a terceros.
+  await neighbor.locator('#draft').fill('Quiero enviar');
+  await click(neighbor,'Grabar audio');
+  await neighbor.getByRole('button',{name:'Terminar grabación'}).waitFor();
+  await new Promise(resolve=>setTimeout(resolve,500)); // Dar tiempo al codificador para producir audio.
+  await click(neighbor,'Terminar grabación');
+  await neighbor.getByText('Revisá el texto y presioná Enviar.').waitFor();
+  assert.equal(await neighbor.locator('#draft').inputValue(),'Quiero enviar una caja');
   async function preview(page,prompt){
     await page.locator('#draft').fill(prompt);await page.locator('#preview').click();
     await page.locator('#publish').waitFor();
@@ -92,31 +126,68 @@ try{
       await page.getByRole('button',{name:'Acceso sur'}).waitFor();
       await click(page,'Acceso norte');
       await page.locator('#point-destination').fill('Tranquera verde frente al molino');
+      await page.locator('#confirm-points').check();
+      await page.reload();
+      assert.equal(await page.locator('#profile-name').inputValue(),alias);
+      assert.equal(await page.locator('#point-origin').inputValue(),'-32.020000, -61.010000');
+      assert.equal(await page.locator('#point-destination').inputValue(),'Tranquera verde frente al molino');
+      assert.equal(await page.locator('#confirm-points').isChecked(),false);
+      assert.equal(await page.locator('#publish').isDisabled(),true);
     }
+    if(prompt==='Ofrecer viaje'){
+      await page.locator('#return-to-start').check();
+      await page.locator('#return-start').fill('2099-01-10T11:00');
+      await page.reload();
+      assert.ok(await page.locator('#return-to-start').isChecked());
+      assert.equal(await page.locator('#return-start').inputValue(),'2099-01-10T11:00');
+    }
+    const post=page.waitForRequest(request=>request.method()==='POST'&&request.url()===base+'/api/notices');
     await page.locator('#confirm-points').check();await page.locator('#publish').click();
     await page.getByText(/Aviso guardado/).waitFor();
+    const payload=(await post).postDataJSON();
+    if(prompt==='Enviar caja')assert.deepEqual(payload.coordinates,{origin:points[0],destination:[-32.05,-61.02]});
   }
   await publish(driver,'Ofrecer viaje','Viajante QA',[[-32,-61],[-32.1,-61]]);
   // El dueño puede corregir su viaje antes de abrir la negociación.
   // Recargar la página prueba la persistencia de la edición en el Worker.
   await driver.getByText(/Gestionar aviso · publicado/).click();
   await driver.getByLabel('Descripción',{exact:true}).fill('Viaje QA corregido');
+  await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).fill('2099-01-10T11:15');
   await click(driver,'Guardar cambios');
   await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
   await driver.reload();
   await driver.locator('#list').getByText(/Viaje QA corregido/).first().waitFor();
-  await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.05,-61.02]]);
+  await driver.getByText(/Gestionar aviso · publicado/).click();
+  assert.equal(await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).inputValue(),'2099-01-10T11:15');
+  await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.049,-61.019]]);
+  await neighbor.reload();
+  assert.ok(await neighbor.locator('#publish').isHidden());
+  await preview(neighbor,'Enviar caja');
+  await neighbor.locator('#discard-preview').click();
+  await neighbor.reload();
+  assert.ok(await neighbor.locator('#publish').isHidden());
   await neighbor.getByText(/Responde el vecino antes de/).waitFor();
   await neighbor.getByLabel('Plazo de respuesta (minutos)').fill('20');
   await neighbor.getByLabel('Mi propuesta de transporte ($, opcional)').fill('300');
   await click(neighbor,'Enviar contraoferta');
   await neighbor.locator('#operations h3').filter({hasText:'negociación'}).waitFor();
-  await driver.locator('#refresh').click();await click(driver,'Aceptar precio');
+  await driver.locator('#refresh').click();
+  await driver.getByText(/Gestionar aviso · publicado/).click();
+  await click(driver,'Combinar solicitudes y comparar costos');
+  const liveEconomics=driver.locator('#list .trip-economics');
+  await liveEconomics.getByRole('table').waitFor();
+  assert.equal(await liveEconomics.getByLabel('Ingreso proyectado (ARS)').inputValue(),'300');
+  assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);
+  await click(driver,'Aceptar precio');
   await driver.getByLabel('Verifiqué el bulto, el encaje y las restricciones').check();
   await driver.getByLabel('Acepto transportar este contenido parcialmente declarado').check();
   await click(driver,'Confirmar traslado');
   await driver.locator('#operations h3').filter({hasText:'confirmado'}).waitFor();
+  const tripPlanRequest=driver.waitForResponse(response=>response.url().startsWith(base+'/api/trip-plan?'));
   await driver.locator('#list').getByRole('button',{name:'Ver ruta y horarios actuales'}).click();
+  const tripPlanResponse=await tripPlanRequest;
+  const tripPlan=await tripPlanResponse.json();
+  assert.ok(tripPlanResponse.ok()&&tripPlan.geometry,JSON.stringify(tripPlan));
   await driver.locator('[data-route] .leaflet-overlay-pane path').first().waitFor({state:'attached'});
   await driver.locator('[data-route]').getByText(/Franja verde/).waitFor();
   await neighbor.locator('#refresh').click();
@@ -133,10 +204,14 @@ try{
     await click(page,'Ver foto');
     await page.waitForFunction(()=>document.querySelector('img[alt="Comprobante del traslado"]')?.naturalWidth>0);
     await page.getByRole('link',{name:'Ver changelog'}).click();
-    assert.ok((await page.locator('body').innerText()).includes((await readFile('VERSION','utf8')).trim()));
+    assert.ok((await page.locator('body').innerText()).includes(testedVersion));
+    const history=JSON.parse(await readFile('CHANGELOG.json','utf8'));
+    const displayed=await page.locator('main li').allTextContents();
+    assert.equal(displayed.length,history.flatMap(entry=>entry.changes).length);
+    for(const entry of history)for(const change of entry.changes)assert.ok(displayed.includes(change));
   }
   await driver.goto(base+'/admin');await driver.locator('#key').fill(env.LOGISTICS_ADMIN_TOKEN);
   await click(driver,'Ingresar');await driver.locator('#panel').waitFor();
   assert.match(await driver.locator('#metrics').innerText(),/liquidadoSimulado · 300/);
   assert.deepEqual(errors,[]);console.log('OK: traslado completo en dos perfiles aislados de Chrome, escritorio y móvil.');
-}finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+}finally{await browser?.close();}

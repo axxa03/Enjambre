@@ -1,5 +1,9 @@
 import {fetchRoadData} from './routes.mjs';
 import {serviceStart} from './calendar.mjs';
+
+export class RouteSearchLimit extends Error {}
+export class NoFeasibleRoute extends Error {}
+
 // Las ventanas se expresan como instantes UTC. El conversor de horarios del
 // comercio las construye en hora argentina antes de invocar este módulo.
 function scheduleStops(stops,matrix,start,end){
@@ -21,27 +25,40 @@ function scheduleStops(stops,matrix,start,end){
   return {stops,arrivals,meters,finishedAt:instant};
 }
 
-// Inserción ordenada: los retiros de cada pedido preceden a su entrega. La
-// secuencia de paradas personales nunca se altera. Se conservan ventanas y
-// camino de todos los pedidos ya incorporados al evaluar cada candidato.
+// Mantener primero la opción de menor distancia. Si bloquea una ventana
+// posterior, probar otras posiciones sin alterar las paradas personales
+// ni la precedencia entre los retiros y la entrega de cada pedido.
 export function planStops(base,orders,matrix,start,end){
-  let plan=scheduleStops(base,matrix,start,end);
-  if(!plan)throw Error('No hay un recorrido base verificable dentro del horario.');
-  for(const order of orders){
-    let stops=plan.stops,after=0;
-    for(const stop of order){
-      let best=null,chosen=0;
-      for(let i=after+1;i<stops.length;i++){
-        const candidate=scheduleStops([...stops.slice(0,i),stop,...stops.slice(i)],matrix,start,end);
-        if(candidate&&(!best||candidate.meters<best.meters||candidate.meters===best.meters&&candidate.finishedAt<best.finishedAt)){
-          best=candidate;chosen=i;
-        }
-      }
-      if(!best)throw Error('No se encontró una secuencia compatible con los horarios y caminos.');
-      after=chosen;stops=best.stops;plan=best;
+  const initial=scheduleStops(base,matrix,start,end);
+  if(!initial)throw new NoFeasibleRoute('No hay un recorrido base verificable dentro del horario.');
+  const insertions=orders.flatMap(order=>order.map((stop,index)=>({
+    stop,pickups:index===order.length-1?order.slice(0,-1):[]
+  })));
+  // Sólo se limita el retroceso, nunca la cantidad de pedidos. Las rutas
+  // que funcionan con la primera elección conservan el camino rápido.
+  let alternativesRemaining=512;
+  function complete(plan,depth){
+    if(depth===insertions.length)return plan;
+    const {stop,pickups}=insertions[depth];
+    const stops=plan.stops;
+    const first=Math.max(1,stops.findLastIndex(s=>pickups.includes(s))+1);
+    const candidates=[];
+    for(let i=first;i<stops.length;i++){
+      const candidate=scheduleStops([...stops.slice(0,i),stop,...stops.slice(i)],matrix,start,end);
+      if(candidate)candidates.push(candidate);
     }
+    candidates.sort((a,b)=>a.meters-b.meters||a.finishedAt-b.finishedAt);
+    for(const [index,candidate] of candidates.entries()){
+      if(index>0&&alternativesRemaining--===0)
+        throw new RouteSearchLimit('La planificación alcanzó el límite de búsqueda para estas ventanas.');
+      const result=complete(candidate,depth+1);
+      if(result)return result;
+    }
+    return null;
   }
-  return plan;
+  const route=complete(initial,0);
+  if(!route)throw new NoFeasibleRoute('No se encontró una secuencia compatible con los horarios y caminos.');
+  return route;
 }
 
 export async function logisticsRoute(trip,orders,env){

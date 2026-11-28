@@ -1,6 +1,6 @@
 import {checkDeclaration,cargoClasses,cargoConditions} from './cargo.mjs';
 import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads} from './bookings.mjs';
-import {orderStops} from './calendar.mjs';
+import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
 import {remainingCapacity,positiveMeasure} from './vehicles.mjs';
@@ -31,14 +31,9 @@ export async function notices(request,env){
     if(n.logisticsConfirmed!==true)return invalid('Confirmá las condiciones del traslado antes de publicar.');
     if(!['oferta','pedido'].includes(n.kind)||![n.origin,n.destination,n.detail].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||!Number.isFinite(n.kg)||n.kg<=0||n.kg>100000)return invalid('Revisá tipo, localidades, descripción y kilos.');
     if(n.endpoints!==undefined&&(!Array.isArray(n.endpoints)||n.endpoints.length!==2||n.endpoints.some(v=>typeof v!=='string'||!v.trim()||v.length>200)))return invalid('Revisá origen y destino.');
-    // Explicit Argentine offset makes the same draft mean the same time on any device.
-    const parse=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)?Date.parse(v+':00-03:00'):NaN;
-    const starts=parse(n.start),ends=parse(n.end);
-    // Date.parse normaliza el 31 de febrero. Una fecha imposible requiere
-    // aclaración y jamás debe mudar el pedido al mes siguiente.
-    const validCalendar=(date,stamp)=>Number.isFinite(stamp)&&new Date(stamp-3*3600000).toISOString().slice(0,16)===date;
-    if(!validCalendar(n.start,starts)||!validCalendar(n.end,ends))return invalid('Revisá la fecha y hora de inicio y fin.');
-    if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<Date.now())return invalid('Revisá el intervalo de fechas y horas de Argentina.');
+    const starts=argentinaInstant(n.start),ends=argentinaInstant(n.end);
+    if(!Number.isFinite(starts)||!Number.isFinite(ends))return invalid('Revisá la fecha y hora de inicio y fin.');
+    if(starts>ends||ends<Date.now())return invalid('Revisá el intervalo de fechas y horas de Argentina.');
     if(!/^[a-f0-9-]{36}$/.test(n.id||''))return invalid('Identificador inválido.');
     // Retries of the same confirmed preview cannot create duplicate notices.
     // D1 y el adaptador SQLite confirman juntos aviso, titular, condiciones y lugares.
@@ -77,8 +72,8 @@ export async function notices(request,env){
         const stops=[coordinates.origin,coordinates.destination];
         let returnStarts=null;
         if(n.returnToStart===true){
-          returnStarts=parse(n.returnStart);
-          if(!validCalendar(n.returnStart,returnStarts)||returnStarts<=starts||returnStarts>=ends)return invalid('Indicá la salida de regreso dentro del horario del viaje.');
+          returnStarts=argentinaInstant(n.returnStart);
+          if(!(starts<returnStarts&&returnStarts<ends))return invalid('Indicá la salida de regreso dentro del horario del viaje.');
           stops.push(coordinates.origin);
         }
         const points=stops.map(([lat,lon])=>lon+','+lat).join(';');
@@ -125,7 +120,8 @@ export async function notices(request,env){
   // Opposite roles, direction, overlapping time windows, and enough weight capacity.
   // This is a shortlist; package dimensions and exact stop timing still need validation.
   await ensureBookings(env.DB);
-  await expireBookings(env.DB,Date.now());
+  const now=Date.now();
+  await expireBookings(env.DB,now);
   // Group the committed loads once per matching trip. The same compartment
   // check is run again at selection and confirmation against live reservations.
   const reservations=await env.DB.prepare(`SELECT b.trip,b.shipment,b.state,b.sector,n.kg,c.volume_m3 AS volume
@@ -143,6 +139,7 @@ export async function notices(request,env){
       (a.origin=b.origin AND a.destination=b.destination) AS sameDirection,(a.origin=b.destination AND a.destination=b.origin) AS reverseDirection
     FROM notices a JOIN notices b ON a.kind<>b.kind AND a.owner<>b.owner
     AND max(a.starts,b.starts,?)<=min(a.ends,b.ends)
+    AND (CASE WHEN a.kind='oferta' THEN a.starts ELSE b.starts END)>?
     AND ((a.kind='oferta' AND a.kg>=b.kg) OR (a.kind='pedido' AND a.kg<=b.kg))
     LEFT JOIN browser_profiles profile ON profile.owner=b.owner
     LEFT JOIN notice_capacity ca ON ca.notice_id=a.id LEFT JOIN notice_capacity cb ON cb.notice_id=b.id
@@ -153,7 +150,7 @@ export async function notices(request,env){
       AND state NOT IN ('rechazado','vencido','cancelado','liberado') AND (trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END OR state NOT IN ('negociación','pendiente de confirmación')))
     AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=CASE WHEN a.kind='pedido' THEN a.id ELSE b.id END
       AND trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END AND state='rechazado' AND event<>'Asignado a otro viajante')
-    AND a.owner=? ORDER BY b.starts`).bind(Date.now(),owner).all();
+    AND a.owner=? ORDER BY b.starts`).bind(now,now,owner).all();
   const policy=await currentPolicy(env.DB),radius=policy.corridorKm;
   const official=new Map(policy.jurisdictions.map(label=>[town(label),label]));
   function jurisdiction(label){
@@ -208,7 +205,7 @@ export async function notices(request,env){
   return Response.json({vehicles:ownFleet.results.map(row=>({id:row.id,vehicle:JSON.parse(row.profile)})),mine:mine.results.map(({places,ownDetails,...notice})=>{
     const logistics=JSON.parse(ownDetails);
     const legacyCargo=notice.kind==='pedido'&&logistics&&!logistics.cargo?{categories:cargoClasses,conditions:cargoConditions}:null;
-    return {...notice,legacyCargo,neighborHome:logistics?.neighborHome??null,context:logistics?.context??{},displayState:displayState(notice),corridorRadiusKm:radius,endpoints:places?JSON.parse(places):null,geometry:logistics?.baseGeometry??null,
+    return {...notice,legacyCargo,neighborHome:logistics?.neighborHome??null,context:logistics?.context??{},displayState:displayState(notice),corridorRadiusKm:radius,endpoints:places?JSON.parse(places):null,geometry:logistics?.baseGeometry??null,returnStarts:logistics?.returnStarts??null,
       points:notice.kind==='oferta'?[logistics?.tripStart,logistics?.personalDestination]:[logistics?.pickup,logistics?.delivery]};
   }),matches:shortlist},{headers:{'Cache-Control':'no-store'}});
 }

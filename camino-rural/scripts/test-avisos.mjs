@@ -70,3 +70,12 @@ for(let i=0;i<201;i++){
 const ownIds=new Set((await visit(neighbor)).mine.map(n=>n.id));
 const visible=new Set((await visit(driver)).matches.filter(m=>m.mine===offer.id).map(m=>m.id));
 assert.ok(collection.every(id=>ownIds.has(id)&&visible.has(id)),'Todos los pedidos compatibles deben seguir accesibles.');
+
+// Una ventana de entrega todavía abierta no habilita confirmar un viaje
+// cuando llegó la hora de su salida, incluso si vuelve más tarde.
+const realNow=Date.now;
+try{
+  Date.now=()=>Date.parse(offer.start+':00-03:00');
+  assert.deepEqual((await visit(driver)).matches,[]);
+  assert.deepEqual((await visit(neighbor)).matches,[]);
+}finally{Date.now=realNow;}

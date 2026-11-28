@@ -102,7 +102,7 @@
       if(notice.kind==='oferta'){
         if(['publicado','preparado'].includes(notice.phase)){
           const suggestion=node('div');
-          button(panel,'Combinar solicitudes',async()=>{
+          button(panel,'Combinar solicitudes y comparar costos',async()=>{
             const res=await fetch('/api/combinations?trip='+encodeURIComponent(notice.id),{headers:{'X-Notebook':localStorage.getItem('camino.notebook')}});
             const data=await res.json();if(!res.ok)throw Error(data.error);
             suggestion.replaceChildren(node('p','Acordado $'+data.confirmed+' · Mínimo $'+data.minimum));
@@ -110,6 +110,10 @@
               suggestion.append(node('p','Si se aceptan juntos: $'+data.projected+' en total · '+(data.reaches?'Alcanza el mínimo':'Por debajo del mínimo')));
               const list=node('ul');for(const item of data.items)list.append(node('li',item.label+' · $'+item.amount+' · '+item.state));suggestion.append(list);
             }else suggestion.append(node('p','Sin combinación de solicitudes pendientes con capacidad y recorrido verificados.'));
+            if(data.economics){
+              const {renderTripEconomics}=await import('/trip-economics.js');
+              renderTripEconomics(suggestion,data.economics);
+            }else suggestion.append(node('p','La comparación necesita una ruta verificada. Podés reintentar o usar el simulador con tus distancias.'));
           });
           panel.append(suggestion);
         }
@@ -129,7 +133,9 @@
       if(notice.phase==='publicado'){
         const detail=field(panel,'Descripción','text'),start=field(panel,'Inicio (Argentina)','datetime-local'),end=field(panel,'Fin (Argentina)','datetime-local');
         detail.value=notice.detail;start.value=new Date(notice.starts-10800000).toISOString().slice(0,16);end.value=new Date(notice.ends-10800000).toISOString().slice(0,16);
-        button(panel,'Guardar cambios',()=>manage('editar',{detail:detail.value,start:start.value,end:end.value}));
+        const returnStart=notice.roundTrip?field(panel,'Salida de regreso (Argentina)','datetime-local'):null;
+        if(returnStart&&notice.returnStarts!=null)returnStart.value=new Date(notice.returnStarts-10800000).toISOString().slice(0,16);
+        button(panel,'Guardar cambios',()=>manage('editar',{detail:detail.value,start:start.value,end:end.value,returnStart:returnStart?.value}));
       }
       if(notice.phase!=='en curso')button(panel,'Cancelar aviso',()=>manage('cancelar'));
     }
@@ -190,7 +196,7 @@
       await api({action,id:deal.id,version:deal.version,...await values()});await reloadNotices();
     });
     if(pending){
-      if(deal.proposer!==deal.role&&(deal.proposer!=='sistema'||driver)){
+      if(deal.proposer!==deal.role&&(deal.state==='negociación'||deal.proposer==='sistema'&&driver)){
         const longer=driver&&deal.requestedMinutes?field(controls,'Acepto turnos de '+deal.requestedMinutes+' minutos','checkbox'):null;
         const amount=field(controls,'Propuesta ($)','number');amount.step='0.01';
         act('Proponer precio','proponer',()=>{if(!amount.value)throw Error('Ingresá el monto.');return {amount:Number(amount.value),acceptLonger:longer?.checked===true};});
@@ -229,6 +235,7 @@
         }
       }else if(deal.proposedTrip){
         const wait=field(controls,'Plazo de respuesta (minutos)','number');
+        wait.min='20';wait.value='20';
         act('Aceptar cambio de viaje','aceptar reprogramación',()=>({waitMinutes:Number(wait.value)}));
       }
       act('Liberar pedido','liberar');

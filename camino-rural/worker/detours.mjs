@@ -38,7 +38,7 @@ function corridorFraction(a,b,line){
 }
 
 import {roadRoute} from './routes.mjs';
-async function verifiedRoad(stops,env){
+export async function verifiedRoad(stops,env){
   const points=stops.map(s=>s.point[1]+','+s.point[0]).join(';');
   const response=await roadRoute(new Request('https://internal/api/route?points='+encodeURIComponent(points)),env);
   if(response.ok){
@@ -72,4 +72,3 @@ export async function individualDistance(trip,plan,env){
   const outside=Math.min(pickupExtra,outsideMeters(pickup,original.geometry.coordinates));
   return {originalMeters:original.distance,inside:pickupExtra-outside,outside,delivery:extra-pickupExtra};
 }
-

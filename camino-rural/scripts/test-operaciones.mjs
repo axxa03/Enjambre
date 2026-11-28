@@ -14,15 +14,19 @@ const driver=crypto.randomUUID(),neighbor=crypto.randomUUID(),third=crypto.rando
 const originalFetch=globalThis.fetch,originalNow=Date.now;
 const tripStart=Date.parse('2099-01-10T10:00:00-03:00');
 let now=tripStart-4*3600000;
+let beforeMatrix=null,geometryUnavailable=false;
 Date.now=()=>now;
 // Matriz controlada para comprobar orden y horarios sin afirmar kilómetros
 // reales. Los fallos del proveedor se cubren en test-routes.
 globalThis.fetch=async uri=>{
   const url=new URL(uri),coords=url.pathname.split('/').at(-1).split(';').map(v=>v.split(',').map(Number));
   if(url.pathname.startsWith('/table/')){
+    const before=beforeMatrix;beforeMatrix=null;
+    if(before)await before();
     const distances=coords.map(a=>coords.map(b=>Math.round(Math.hypot(a[0]-b[0],a[1]-b[1])*100000)));
     return Response.json({code:'Ok',distances,durations:distances.map(row=>row.map(m=>m/10))});
   }
+  if(geometryUnavailable)return new Response('',{status:503});
   return Response.json({code:'Ok',routes:[{distance:coords.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-coords[i][0],p[1]-coords[i][1])*100000,0),duration:120,geometry:{type:'LineString',coordinates:coords}}]});
 };
 async function call(path,owner,input,status=200,admin){
@@ -43,7 +47,7 @@ try{
   }
   assert.equal((await call('/api/version',driver)).version,version);
   const compartment=truck.compartments[0];
-  const registerBay=(bay,status)=>call('/api/vehicles',driver,{id:vehicleId,vehicle:{...truck,compartments:[bay]}},status);
+  const registerBay=(bay,status)=>call('/api/vehicles',driver,{id:vehicleId,vehicle:{...truck,equipment:['posición vertical'],compartments:[bay]}},status);
   await registerBay({...compartment,lengthM:1},400);
   await registerBay({...compartment,lengthM:5,widthM:1,heightM:1},400);
   await registerBay({...compartment,lengthM:1,widthM:.9,heightM:.8},200);
@@ -67,6 +71,16 @@ try{
   await call('/api/notices',third,tooLong);
   const denied=await cmd(third,{trip:trip.id,shipment:tooLong.id,action:'consultar'},400);
   assert.match(denied.error,/no cabe/);
+  // El mismo bulto cabe acostado, pero su altura de 95 cm supera los 80 cm
+  // útiles del sector cuando el vecino exige que se transporte de pie.
+  const tall={...order,id:crypto.randomUUID(),heightM:.95,cargo:{...order.cargo,needs:['posición vertical']}};
+  await call('/api/notices',third,tall);
+  assert.ok(!(await call('/api/notices',third)).matches.some(m=>m.id===trip.id&&m.mine===tall.id));
+  assert.match((await cmd(third,{trip:trip.id,shipment:tall.id,action:'consultar'},400)).error,/no cabe/);
+  const rotatable={...tall,id:crypto.randomUUID(),cargo:order.cargo};
+  await call('/api/notices',third,rotatable);
+  assert.ok((await call('/api/notices',third)).matches.some(m=>m.id===trip.id&&m.mine===rotatable.id));
+  assert.ok((await cmd(third,{trip:trip.id,shipment:rotatable.id,action:'consultar'})).quote.amount>0);
   const reserved=sqlite.prepare('SELECT n.kg,c.volume_m3,c.details FROM notices n JOIN notice_capacity c ON n.id=c.notice_id WHERE n.id=?').get(bulky.id);
   assert.equal(reserved.kg,52);assert.ok(Math.abs(reserved.volume_m3-.8*.4*.3)<1e-10);
   assert.equal(JSON.parse(reserved.details).estimate.reported.kg,30);
@@ -142,15 +156,43 @@ try{
   await call('/api/notices',driver,alternative);
   let changeBoard=await cmd(third,{...secondIds,action:'seleccionar',waitMinutes:90});
   const booking=changeBoard.deals.find(d=>d.state==='pendiente de confirmación').id;
-  async function rescheduleStep(who,action,extra={}){
-    changeBoard=await cmd(who,{id:booking,version:changeBoard.deals.find(d=>d.id===booking).version,action,...extra});
+  async function rescheduleStep(who,action,extra={},status=200){
+    const result=await cmd(who,{id:booking,version:changeBoard.deals.find(d=>d.id===booking).version,action,...extra},status);
+    if(status===200)changeBoard=result;
+    return result;
   }
   await rescheduleStep(driver,'confirmar',{acceptRestrictions:true});
   await rescheduleStep(driver,'incidencia',{cause:'Camino cortado'});
   await rescheduleStep(driver,'reprogramar',{trip:alternative.id});
-  await rescheduleStep(third,'aceptar reprogramación',{waitMinutes:20});
+  const originalAmount=changeBoard.deals.find(d=>d.id===booking).amount;
+  const editAlternate=start=>call('/api/manage',driver,{id:alternative.id,action:'editar',detail:alternative.detail,start,end:alternative.end});
+  // El viajante cambia la alternativa justo mientras se está calculando la
+  // ruta. Aceptar debe conservar el original y no crear otra reserva.
+  beforeMatrix=()=>editAlternate('2099-01-10T10:20');
+  await rescheduleStep(third,'aceptar reprogramación',{waitMinutes:45},409);
+  const duringIncident=(await call('/api/bookings',third)).deals;
+  assert.equal(duringIncident.find(d=>d.id===booking).state,'incidencia');
+  assert.equal(duringIncident.find(d=>d.id===booking).proposedStart,Date.parse(alternative.start+':00-03:00'));
+  assert.ok(!duringIncident.some(d=>d.trip===alternative.id));
+  assert.match((await rescheduleStep(third,'aceptar reprogramación',{waitMinutes:45},409)).error,/Cambiaron los horarios/);
+  await rescheduleStep(driver,'reprogramar',{trip:alternative.id});
+  await rescheduleStep(third,'aceptar reprogramación',{waitMinutes:15},400);
+  // La matriz sigue disponible, pero cotizar geometrías falla. Un importe
+  // ya acordado puede pasar a otro viaje y confirmarse con ese mismo importe.
+  geometryUnavailable=true;
+  await rescheduleStep(third,'aceptar reprogramación',{waitMinutes:45});
   assert.ok(changeBoard.deals.some(d=>d.id===booking&&d.state==='liberado'));
-  assert.ok(changeBoard.deals.some(d=>d.trip===alternative.id&&d.state==='pendiente de confirmación'));
+  const scheduled=changeBoard.deals.find(d=>d.trip===alternative.id&&d.state==='pendiente de confirmación');
+  assert.equal(scheduled.amount,originalAmount);
+  assert.equal(scheduled.requestedMinutes,45);
+  assert.equal(scheduled.expires,now+20*60000);
+  const extendedBoard=await cmd(driver,{id:scheduled.id,version:scheduled.version,action:'proponer',amount:originalAmount,acceptLonger:true});
+  const extended=extendedBoard.deals.find(d=>d.id===scheduled.id);
+  assert.equal(extended.expires,now+45*60000);
+  const reaccepted=(await cmd(third,{id:extended.id,version:extended.version,action:'acordar'})).deals.find(d=>d.id===scheduled.id);
+  const rescheduled=(await cmd(driver,{id:reaccepted.id,version:reaccepted.version,action:'confirmar',acceptRestrictions:true})).deals.find(d=>d.id===scheduled.id);
+  assert.equal(rescheduled.state,'confirmado');assert.equal(rescheduled.amount,originalAmount);
+  geometryUnavailable=false;
   const sharedTrip={...trip,id:crypto.randomUUID(),minimumFee:500};
   await call('/api/notices',driver,sharedTrip);
   for(const [kg,amount] of [[30,350],[30,300],[20,180]]){
@@ -163,6 +205,10 @@ try{
   const suggested=await call(combine,driver);
   assert.deepEqual(suggested.items.map(r=>r.amount),[350,180]);assert.equal(suggested.projected,530);
   assert.equal(suggested.confirmed,0);assert.equal(suggested.reaches,true);
+  assert.equal(suggested.economics.income,530);
+  assert.equal(suggested.economics.vehicle.price,1200);
+  assert.ok(suggested.economics.originalKm>0);
+  assert.ok(suggested.economics.modifiedKm>=suggested.economics.originalKm);
   const pendingDeals=(await call('/api/bookings',driver)).deals.filter(d=>d.trip===sharedTrip.id);
   assert.ok(pendingDeals.every(d=>d.state==='negociación'));
   await call('/api/manage',driver,{id:sharedTrip.id,action:'minimum',minimumFee:600});
@@ -218,6 +264,17 @@ try{
   const loads=await Promise.all(raceTrips.map((t,i)=>call('/api/trip-plan?trip='+t.id,i?driverB:driver)));
   assert.deepEqual(loads.map(p=>p.usedKg).sort(),[0,3]);
   const winner=loads.findIndex(p=>p.usedKg===3),host=winner?driverB:driver,won=raceTrips[winner];
+  const unrelated={...raceOrder,id:crypto.randomUUID()};
+  await call('/api/notices',neighbor,unrelated);
+  const fresh={shipment:unrelated.id,trip:raceTrips[0].id};
+  const visible=await cmd(neighbor,{...fresh,action:'consultar'});
+  now+=60000;
+  assert.equal((await cmd(neighbor,{...fresh,action:'consultar'})).expires,visible.expires);
+  now=visible.expires;
+  await cmd(neighbor,{...fresh,action:'seleccionar'},409);
+  const independent={...fresh,trip:raceTrips[1].id};
+  await cmd(neighbor,{...independent,action:'descartar'});
+  await cmd(neighbor,{...independent,action:'consultar'},409);
   const quoteRows=sqlite.prepare('SELECT value FROM initial_quotes JOIN bookings ON bookings.id=initial_quotes.booking WHERE shipment=?').all(raceOrder.id);
   assert.ok(quoteRows.every(r=>{const q=JSON.parse(r.value);return q.expires-q.available===20*60000&&q.fuelReference.manual;}));
   const agreed=(await call('/api/bookings',neighbor)).deals.find(d=>d.shipment===raceOrder.id&&d.state==='confirmado').amount;
@@ -253,6 +310,29 @@ try{
   const declined=pendingSpace[attempts.findIndex(r=>r.status===409)];
   await cmd(driver,{action:'confirmar',id:declined.id,version:declined.version,acceptRestrictions:true},400);
   assert.equal((await call('/api/trip-plan?trip='+lastSpace.id,driver)).usedKg,30);
+
+  const roundTrip={...trip,id:crypto.randomUUID(),returnToStart:true,returnStart:'2099-01-10T11:00'};
+  await call('/api/notices',driver,roundTrip);
+  const roundOrder={...order,id:crypto.randomUUID()};
+  await call('/api/notices',neighbor,roundOrder);
+  const roundQuote={trip:roundTrip.id,shipment:roundOrder.id,action:'consultar'};
+  const initialQuote=await cmd(neighbor,roundQuote);
+  const roundPath='/api/trip-plan?trip='+roundTrip.id;
+  const initialRound=await call(roundPath,driver);
+  const edit={id:roundTrip.id,action:'editar',detail:roundTrip.detail,start:roundTrip.start,end:roundTrip.end};
+  await call('/api/manage',driver,{...edit,start:'2099-01-11T10:00',end:'2099-01-11T12:00'},400);
+  await call('/api/manage',driver,{...edit,returnStart:edit.end},400);
+  await call('/api/manage',neighbor,{...edit,returnStart:'2099-01-10T11:15'},404);
+  now+=60000;
+  await call('/api/manage',driver,{...edit,detail:'Sólo cambió la descripción'});
+  assert.equal((await cmd(neighbor,roundQuote)).expires,initialQuote.expires);
+  await call('/api/manage',driver,{...edit,returnStart:'2099-01-10T11:15'});
+  assert.equal((await cmd(neighbor,roundQuote)).expires,now+20*60000);
+  const editedRound=await call(roundPath,driver);
+  assert.equal(editedRound.durationMinutes-initialRound.durationMinutes,15,'Editar solo el regreso invalida el plan anterior');
+  await call('/api/manage',driver,{...edit,start:'2099-01-11T10:00',end:'2099-01-11T12:00',returnStart:'2099-01-11T11:30'});
+  const shifted=(await call('/api/notices',driver)).mine.find(notice=>notice.id===roundTrip.id);
+  assert.equal(shifted.starts,Date.parse('2099-01-11T10:00:00-03:00'));
+  assert.equal(shifted.returnStarts,Date.parse('2099-01-11T11:30:00-03:00'));
   console.log('Worker completo: oferta, acuerdo, confirmación, capacidad, plazos, código, liquidación, historial privado y administración verificados.');
 }finally{globalThis.fetch=originalFetch;Date.now=originalNow;sqlite.close();}
-

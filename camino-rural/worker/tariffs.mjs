@@ -1,8 +1,11 @@
 import {cargoClasses} from './cargo.mjs';
-// Los importes iniciales son ficticios. Administración identifica por combustible
-// el precio de referencia nacional o local y la fecha de su relevamiento.
+// Referencias iniciales del 28 de noviembre. El gasoil es una muestra para la
+// demo; el promedio nacional operativo se carga en administración desde Naftas.
 export const demoPolicy={
-  fuelPrices:{gasoil:1000,nafta:1000},fuelReferences:Object.fromEntries(['gasoil','nafta'].map(fuel=>[fuel,{fuel,price:1000,scope:'ejemplo',date:'2026-11-28',source:'Demo Camino Rural',manual:true}])) ,restrictionFees:{},fuelSource:'manual',baseMultiplier:1,zoneFactors:{inside:2,outside:4,delivery:3},
+  fuelPrices:{gasoil:2449,nafta:2506},fuelReferences:{
+    gasoil:{fuel:'gasoil',price:2449,scope:'ejemplo',date:'2026-11-01',source:'IIEP (UBA-CONICET), promedio nacional de gasoil común de principios de noviembre',manual:true},
+    nafta:{fuel:'nafta',price:2506,scope:'local',date:'2026-11-28',source:'Ruta0, Armstrong → Santa Fe (nafta súper, costo por litro inferido)',manual:true}
+  },restrictionFees:{},fuelSource:'manual',baseMultiplier:1,zoneFactors:{inside:2,outside:4,delivery:3},
   perKg:0,perM3:0,occupationFee:0,minimum:0,surcharge:0,loadConsumptionFactor:0,
   urgency:{Normal:1},negotiationMinutes:20,corridorKm:2,jurisdictions:[],prohibitedCargo:[]
 };
@@ -19,7 +22,7 @@ export function validatePolicy(p){
   const refs={};
   for(const [fuel,price] of Object.entries(p.fuelPrices)){
     // Las tarifas de versiones anteriores carecen de procedencia documentada.
-    const ref=p.fuelReferences?.[fuel]??{scope:'ejemplo',source:'Demo Camino Rural',date:null,manual:true};
+    const ref=p.fuelReferences?.[fuel]??{scope:'ejemplo',source:'Demo Enjambre Rural',date:null,manual:true};
     if(!['promedio nacional','local','ejemplo'].includes(ref.scope)||typeof ref.source!=='string'||!ref.source.trim()||
       (ref.scope==='promedio nacional'&&!/^https:\/\/(www\.)?naftas\.com\.ar\/?$/.test(ref.source))||
       (ref.scope!=='ejemplo'||ref.date!=null)&&!/^\d{4}-\d{2}-\d{2}$/.test(ref.date)||ref.manual!==true)throw Error('Revisá fuente, fecha y alcance del combustible.');
@@ -34,15 +37,20 @@ export function validatePolicy(p){
   if(!map(p.restrictionFees??{},amount))throw Error('Recargos por restricción inválidos.');
   return {...p,fuelReferences:refs,restrictionFees:p.restrictionFees??{},corridorKm:2,negotiationMinutes:20,prohibitedCargo:p.prohibitedCargo??[]};
 }
+export function configuredFuelReference(vehicle,policy){
+  const fuel=Object.keys(policy.fuelPrices).find(key=>key.toLowerCase()===vehicle.fuel.trim().toLowerCase());
+  if(!fuel)return null;
+  const price=policy.fuelPrices[fuel];
+  return {...(policy.fuelReferences?.[fuel]??{scope:'ejemplo',source:'Demo Enjambre Rural',date:null,manual:true}),fuel,price};
+}
 export function transportQuote(trip,order,route,policy){
-  const fuel=Object.keys(policy.fuelPrices).find(key=>key.toLowerCase()===trip.vehicle.fuel.trim().toLowerCase());
-  if(!fuel)return {amount:null,condition:'Falta configurar el precio por litro de '+trip.vehicle.fuel+'.'};
-  const price=policy.fuelPrices[fuel],perKm=trip.vehicle.litersPer100Km/100*price;
+  const fuelReference=configuredFuelReference(trip.vehicle,policy);
+  if(!fuelReference)return {amount:null,condition:'Falta configurar el precio por litro de '+trip.vehicle.fuel+'.'};
+  const perKm=trip.vehicle.litersPer100Km/100*fuelReference.price;
   const base=route.originalMeters/1000*perKm;
   const additional=(2*route.inside+4*route.outside+3*route.delivery)/1000*perKm;
   const occupation=Math.max(order.kg/trip.vehicle.maxKg,order.volume/trip.vehicle.volumeM3);
   const restrictions=(trip.vehicle.restrictions??[]).reduce((sum,r)=>sum+(policy.restrictionFees?.[r]??0),0);
   const subtotal=base+additional+order.kg*policy.perKg+order.volume*policy.perM3+occupation*policy.occupationFee+restrictions+policy.surcharge;
-  return {amount:Math.round(subtotal*policy.urgency.Normal*100)/100,base,additional,perKm,distances:route,
-    fuelReference:policy.fuelReferences?.[fuel]??{fuel,price,scope:'ejemplo',source:'Demo Camino Rural',date:'2026-11-28',manual:true}};
+  return {amount:Math.round(subtotal*policy.urgency.Normal*100)/100,base,additional,perKm,distances:route,fuelReference};
 }

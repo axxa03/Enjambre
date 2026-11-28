@@ -1,5 +1,6 @@
 import {checkDeclaration} from './cargo.mjs';
 import {currentPolicy,bookingRows,bookingError,bookingResult,ensureBookings} from './bookings.mjs';
+import {argentinaInstant} from './calendar.mjs';
 
 export async function manageNotice(request,env){
   if(request.method!=='POST')return bookingError('Usá POST.',405);
@@ -26,12 +27,32 @@ export async function manageNotice(request,env){
     if(!trip||!Number.isFinite(n.minimumFee)||n.minimumFee<0||['cancelado','finalizado'].includes(current))return bookingError('Mínimo inválido para este viaje.');
     await db.prepare("UPDATE notice_capacity SET details=json_set(details,'$.minimumFee',?) WHERE notice_id=?").bind(n.minimumFee,n.id).run();
   }else if(n.action==='editar'){
-    const start=Date.parse(n.start+':00-03:00'),end=Date.parse(n.end+':00-03:00');
-    const valid=(t,s)=>Number.isFinite(t)&&new Date(t-10800000).toISOString().slice(0,16)===s;
-    if(!valid(start,n.start)||!valid(end,n.end)||end<start||end<Date.now()||typeof n.detail!=='string'||!n.detail.trim()||n.detail.length>250)return bookingError('Revisá descripción, fecha y horario.');
-    const change=await db.prepare(`UPDATE notices SET starts=?,ends=?,detail=? WHERE id=? AND owner=? AND
-      NOT EXISTS(SELECT 1 FROM notice_phases WHERE id=? AND phase<>'publicado') AND
-      NOT EXISTS(SELECT 1 FROM bookings WHERE ${relation}=? AND state NOT IN ('rechazado','vencido','liberado','cancelado'))`).bind(start,end,n.detail.trim(),n.id,owner,n.id,n.id).run();
+    const start=argentinaInstant(n.start),end=argentinaInstant(n.end);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end<Date.now()||typeof n.detail!=='string'||!n.detail.trim()||n.detail.length>250)return bookingError('Revisá descripción, fecha y horario.');
+    let returnStarts=null;
+    if(trip){
+      const [capacity]=await bookingRows(db,"SELECT json_extract(details,'$.returnToStart') AS roundTrip,json_extract(details,'$.returnStarts') AS returnStarts FROM notice_capacity WHERE notice_id=?",n.id);
+      if(capacity?.roundTrip){
+        returnStarts=n.returnStart===undefined?capacity.returnStarts:argentinaInstant(n.returnStart);
+        if(!(start<returnStarts&&returnStarts<end))return bookingError('Indicá la salida de regreso dentro del horario del viaje.');
+      }
+    }
+    const editable=`id=? AND owner=? AND
+      NOT EXISTS(SELECT 1 FROM notice_phases WHERE id=notices.id AND phase<>'publicado') AND
+      NOT EXISTS(SELECT 1 FROM bookings WHERE ${relation}=notices.id AND state NOT IN ('rechazado','vencido','liberado','cancelado'))`;
+    const update=db.prepare(`UPDATE notices SET starts=?,ends=?,detail=? WHERE ${editable}`).bind(start,end,n.detail.trim(),n.id,owner);
+    // La ida y el regreso se editan en la misma transacción. Ambas escrituras
+    // aplican el bloqueo que impide editar cuando hay solicitudes vigentes.
+    const differentReturn=returnStarts===null?'0':`(SELECT json_extract(details,'$.returnStarts') FROM notice_capacity WHERE notice_id=notices.id) IS NOT ?`;
+    const returnArgs=returnStarts===null?[]:[returnStarts];
+    // Un cambio horario invalida precios todavía sin seleccionar. La
+    // siguiente consulta calcula la oferta para ese nuevo itinerario.
+    const invalidate=db.prepare(`DELETE FROM visible_quotes WHERE ${relation} IN (SELECT id FROM notices
+      WHERE ${editable} AND (starts<>? OR ends<>? OR ${differentReturn}))`).bind(n.id,owner,start,end,...returnArgs);
+    const writes=[invalidate,update];
+    if(returnStarts!==null)writes.push(db.prepare(`UPDATE notice_capacity SET details=json_set(details,'$.returnStarts',?)
+      WHERE notice_id IN (SELECT id FROM notices WHERE ${editable})`).bind(returnStarts,n.id,owner));
+    const [,change]=await db.batch(writes);
     if(!(change.meta?.changes??change.changes))return bookingError('Resolvé las solicitudes antes de cambiar el horario.',409);
   }else{
     const next={preparar:'preparado',iniciar:'en curso',finalizar:'finalizado',cancelar:'cancelado'}[n.action];

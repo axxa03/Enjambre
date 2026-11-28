@@ -2,18 +2,38 @@ import assert from 'node:assert/strict';
 import {individualDistance,outsideMeters} from '../worker/detours.mjs';
 import {transportQuote,demoPolicy,validatePolicy} from '../worker/tariffs.mjs';
 import {addressSearch} from '../worker/routes.mjs';
+import {compareTripCosts} from '../public/trip-economics.js';
 
 const trip={vehicle:{fuel:'gasoil',litersPer100Km:10,maxKg:1000,volumeM3:10},baseDistanceM:100000,baseGeometry:[[0,0],[1,0]]};
-const order={kg:1,volume:.1},rate=validatePolicy(demoPolicy);
+const order={kg:1,volume:.1};
+// El complemento especifica una base de $10.000. Fijamos el combustible del
+// caso a $1.000/L para que una actualización de la referencia de la demo no cambie ese escenario.
+const rate=validatePolicy({...demoPolicy,fuelPrices:{gasoil:1000},fuelReferences:{
+  gasoil:{scope:'ejemplo',source:'Caso de aceptación del complemento',manual:true}
+}});
 const quote=(inside,outside,delivery)=>transportQuote(trip,order,{originalMeters:100000,inside,outside,delivery},rate);
 assert.equal(quote(10000,0,0).amount,12000);
 assert.equal(quote(0,0,0).amount,10000);
 assert.equal(quote(3000,1000,0).additional,1000);
 assert.equal(quote(0,0,4000).additional,1200);
+// Un saldo total negativo aún puede ser una mejora frente al viaje personal.
+const inputs={price:2506,consumption:[10,12,14],depreciation:100,soloKm:[30,0,0],orderKm:[30,0,10],income:12000};
+const comparison=compareTripCosts(inputs);
+assert.deepEqual(comparison.solo,{distance:30,liters:3,fuel:7518,wear:3000,cost:10518,revenue:0,balance:-10518});
+assert.deepEqual(comparison.orders,{distance:40,liters:4.4,fuel:11026.4,wear:4000,cost:15026.4,revenue:12000,balance:-3026.4});
+assert.equal(comparison.extraCost,4508.4);
+assert.equal(comparison.improvement,7491.6);
+assert.equal(compareTripCosts({...inputs,income:3000}).improvement,-1508.4);
 const k=1/111195;
 const road=(coords,m)=>({distance:m,duration:100,geometry:{type:'LineString',coordinates:coords}});
 assert.ok(outsideMeters(road([[.2,2000*k],[.8,2000*k]],6000),trip.baseGeometry)<1e-8);
 assert.ok(Math.abs(outsideMeters(road([[.2,500*k],[.2,2500*k],[.2,500*k]],4000),trip.baseGeometry)-1000)<1e-5);
+const ref={source:'https://www.naftas.com.ar/',date:'2026-11-27',scope:'promedio nacional',manual:true};
+const national=validatePolicy({...demoPolicy,fuelPrices:{gasoil:1500},fuelReferences:{gasoil:ref},perKg:10,perM3:100,occupationFee:1000,restrictionFees:{lona:20},surcharge:50});
+const configured=transportQuote({...trip,vehicle:{...trip.vehicle,restrictions:['lona']}},order,{originalMeters:100000,inside:0,outside:0,delivery:0},national);
+assert.equal(configured.amount,15100);
+assert.equal(configured.fuelReference.scope,'promedio nacional');
+assert.throws(()=>validatePolicy({...national,fuelReferences:{gasoil:{...ref,date:'2026-02-30'}}}));
 const saved=globalThis.fetch;
 try{
   const stops=['Salida','Retiro · uno','Retiro · dos','Entrega','Destino personal'].map((label,i)=>({label,point:[0,i/4],orderId:i>0&&i<4?'pedido':undefined}));

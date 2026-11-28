@@ -1,5 +1,6 @@
 import {currentPolicy,activeLoads,bookingError,bookingResult,bookingRows,ensureBookings,expireBookings,noticeRecord,selectCompartment} from './bookings.mjs';
-import {logisticsRoute} from './planner.mjs';
+import {logisticsRoute,NoFeasibleRoute,RouteSearchLimit} from './planner.mjs';
+import {configuredFuelReference} from './tariffs.mjs';
 
 // Sólo sugerimos solicitudes dirigidas a este viajante. Su importe ya fue
 // ofrecido por alguna de las partes; una simulación jamás cambia el acuerdo.
@@ -18,21 +19,37 @@ export async function combinationsApi(request,env){
   const confirmed=rows.filter(row=>activeLoads.includes(row.state)||['entregado','finalizado'].includes(row.state)).reduce((sum,row)=>sum+row.amount,0);
   const loads=await Promise.all(reserved.map(async row=>({...await noticeRecord(db,row.shipment),sector:row.sector})));
   const items=[];
-  let projected=confirmed;
+  let projected=confirmed,sharedRoute=null;
   // Heurística por importe propuesto. Cada incorporación debe caber junto
   // a las anteriores y conservar sus ventanas. No garantiza el óptimo global.
   for(const row of rows.filter(r=>['negociación','pendiente de confirmación'].includes(r.state))){
     const order=await noticeRecord(db,row.shipment);
     let sector;
     try{sector=selectCompartment(trip,order,loads,policy);}catch{continue;}
-    try{await logisticsRoute(trip,[...loads,order],env);}
+    try{sharedRoute=await logisticsRoute(trip,[...loads,order],env);}
     catch(error){
-      if(error.message==='No se encontró una secuencia compatible con los horarios y caminos.')continue;
+      // Sólo se descarta el candidato si se comprobó la incompatibilidad.
+      // Un fallo vial o una búsqueda incompleta también afectan la sugerencia.
+      if(error instanceof NoFeasibleRoute)continue;
+      if(error instanceof RouteSearchLimit)return bookingError(error.message,503);
       return bookingError('El proveedor vial no pudo verificar el conjunto de solicitudes.',503);
     }
     loads.push({...order,sector});items.push({id:row.id,label:order.detail,amount:row.amount,state:row.state});
     projected+=row.amount;
   }
   projected=Math.round(projected*100)/100;
-  return bookingResult({items,confirmed,projected,minimum:trip.minimumFee,reaches:projected>=trip.minimumFee});
+  // Usamos la ruta conjunta de la última incorporación válida. Sumar los
+  // desvíos que figuran en las cotizaciones duplicaría los retiros compartidos.
+  if(!sharedRoute){
+    try{sharedRoute=await logisticsRoute(trip,loads,env);}
+    catch{/* La sugerencia sigue disponible si el proveedor no puede calcular su costo. */}
+  }
+  const vehicle=trip.vehicle;
+  const reference=vehicle?configuredFuelReference(vehicle,policy):null;
+  const economics=sharedRoute&&vehicle?{
+    originalKm:sharedRoute.originalMeters/1000,modifiedKm:sharedRoute.modifiedMeters/1000,income:projected,
+    vehicle:{label:vehicle.name||[vehicle.brand,vehicle.model].join(' '),fuel:vehicle.fuel,
+      consumption:vehicle.litersPer100Km,price:reference?.price,reference}
+  }:null;
+  return bookingResult({items,confirmed,projected,minimum:trip.minimumFee,reaches:projected>=trip.minimumFee,economics});
 }

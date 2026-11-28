@@ -4,7 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <!-- El navegador integrado usa Dark Reader. Conservamos la paleta clara elegida para esta demo. -->
 <meta name="darkreader-lock"><meta name="color-scheme" content="light">
-<title>Camino Rural · Viajes y pedidos</title>
+<link rel="icon" type="image/png" href="/enjambre-rural.png">
+<title>Enjambre Rural · Viajes y pedidos</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/theme.css">
 <style>
@@ -13,7 +14,7 @@ body{margin:0;font:16px/1.5 "DM Sans",system-ui,sans-serif}
 header{background:var(--surface);border-bottom:1px solid var(--border)}
 nav,main{width:min(980px,calc(100% - 32px));margin:auto}
 nav{min-height:64px;display:flex;align-items:center;gap:22px}
-.brand-group{margin-right:auto;display:grid;gap:3px;padding:6px 0}.brand-group .changes{font-size:.875rem;text-decoration:underline;justify-self:start}.brand{font:700 1.3rem Georgia,serif;color:var(--brand-green-hover)}
+.brand-group{margin-right:auto;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px;padding:6px 0}.brand-logo{grid-row:span 2;display:block;width:44px;height:44px}.brand-version{white-space:nowrap;font-size:.8em}.brand-group .changes{font-size:.875rem;text-decoration:underline;justify-self:start}.brand{font:700 1.3rem Georgia,serif;color:var(--brand-green-hover)}
 a{color:var(--brand-green);text-underline-offset:4px}
 nav a{text-decoration:none}nav a:hover{text-decoration:underline}
 main{padding:32px 0 64px}
@@ -51,11 +52,25 @@ input:not([type=checkbox]),select{max-width:100%}
 .steps p{margin-top:4px;color:var(--text-secondary)}
 details{margin:12px 0}summary{color:var(--brand-green)}
 #map{height:clamp(320px,50vh,520px);border-radius:12px;background:var(--bg-secondary);isolation:isolate}
-@media(max-width:620px){main{padding-top:16px}nav{min-height:54px;gap:12px}nav a{font-size:.9rem}.steps ol{grid-template-columns:1fr}.compose-actions button{flex:1}}
+.trip-economics{margin-top:14px}
+.trip-economics label{display:grid;gap:4px;font-size:.9rem}
+.trip-economics select{width:fit-content}
+.economics-fields,.economics-scenarios{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
+.economics-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin:14px 0 6px}
+.economics-fields small{grid-column:1/-1}
+.economics-result{padding:12px;background:var(--brand-green-soft);border-radius:9px;font-weight:700}
+.economics-results{overflow-x:auto}
+.economics-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:clamp(.8rem,2.6vw,.95rem);font-variant-numeric:tabular-nums}
+.economics-table caption{text-align:left;color:var(--text-secondary);padding:6px 0}
+.economics-table th,.economics-table td{padding:8px 6px;border-bottom:1px solid var(--border)}
+.economics-table th:first-child{text-align:left}
+.economics-table td{text-align:right;white-space:nowrap}
+.economics-table tr:last-child{font-weight:700}
+@media(max-width:620px){main{padding-top:16px}nav{min-height:54px;gap:12px}nav a{font-size:.9rem}.brand-group{column-gap:6px}.brand-logo{width:36px;height:36px}.steps ol{grid-template-columns:1fr}.compose-actions button{flex:1}}
 </style>
 </head>
 <body>
-<header><nav aria-label="Navegación principal"><div class="brand-group"><a class="brand" href="#chat">Camino Rural <span style="white-space:nowrap">· v{{VERSION}}</span></a><a class="changes" href="/changelog">Ver changelog</a></div><a href="#mapa">Mapa</a><a href="#avisos">Mis avisos</a></nav></header>
+<header><nav aria-label="Navegación principal"><div class="brand-group"><img class="brand-logo" src="/enjambre-rural.png" alt="" width="44" height="44"><a class="brand" href="#chat">Enjambre Rural <span class="brand-version">· v{{VERSION}}</span></a><a class="changes" href="/changelog">Ver changelog</a></div><a href="#mapa">Mapa</a><a href="#avisos">Mis avisos</a></nav></header>
 <main>
 <section id="chat" class="panel chat" aria-labelledby="chat-title">
 <div class="chat-head"><h1 id="chat-title">¿Qué necesitás llevar o traer?</h1>
@@ -88,6 +103,11 @@ details{margin:12px 0}summary{color:var(--brand-green)}
 <div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
 <output id="result" aria-live="polite"></output></section>
 <section id="avisos" class="panel"><h2>Mis avisos y coincidencias</h2><p>Consultá los avisos publicados desde este navegador. Revisá espacio y horarios antes de coordinar con un vecino.</p>
-<div class="bar"><button id="refresh">Actualizar coincidencias</button></div><div id="list" aria-live="polite"></div><div id="operations" aria-live="polite"></div></section>
+<div class="bar"><button id="refresh">Actualizar coincidencias</button><a href="#simulador">Simular costos e ingresos</a></div><div id="list" aria-live="polite"></div><div id="operations" aria-live="polite"></div></section>
+<section id="simulador" class="panel"><h2>Simulador para viajantes</h2><p>Compará cuánto cuesta el mismo viaje por tu cuenta y con pedidos.</p></section>
 </main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
+<script type="module">
+import {renderTripEconomics} from '/trip-economics.js';
+renderTripEconomics(document.getElementById('simulador'));
+</script>
 </body></html>

@@ -239,6 +239,61 @@ const draftKey='camino.draft.'+conversation;
 el('draft').value=localStorage.getItem(draftKey)||'';
 el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
 
+const previewKey='camino.preview.v1.'+conversation;
+let previewSummary='';
+let restoringPreview=false;
+function previewFields(){
+  const ids=['point-origin','point-destination','profile-name'];
+  if(pending.kind==='pedido')ids.push('point-home');
+  if(pending.kind==='oferta')ids.push('return-start');
+  return ids;
+}
+function savePreview(){
+  if(restoringPreview)return;
+  // La ficha y sus coordenadas quedan en el navegador. No se guarda la
+  // aceptación del usuario: después de recargar debe revisar y confirmar.
+  try{
+    if(!pending){localStorage.removeItem(previewKey);return;}
+    const fields=pending.kind==='vehiculo'?{}:Object.fromEntries(previewFields().map(id=>[id,el(id).value]));
+    localStorage.setItem(previewKey,JSON.stringify({data:pending,summary:previewSummary,fields,roundTrip:pending.kind==='oferta'&&el('return-to-start').checked}));
+  }catch{/* La publicación sigue funcionando si el navegador impide guardar localmente. */}
+}
+
+function restorePreview(){
+  restoringPreview=true;
+  try{
+    const saved=JSON.parse(localStorage.getItem(previewKey));
+    if(!saved?.data?.id||!['pedido','oferta','vehiculo'].includes(saved.data.kind)||typeof saved.summary!=='string')return;
+    pending=saved.data;
+    previewSummary=saved.summary;
+    const isVehicle=pending.kind==='vehiculo';
+    if(!isVehicle){
+      // Reconstruir los controles antes de colocar los puntos elegidos en la
+      // sesión anterior. prepareEndpoints descarta las coordenadas del modelo.
+      const coordinates=pending.coordinates;
+      prepareEndpoints(pending);
+      for(const id of previewFields())el(id).value=saved.fields[id]??'';
+      if(pending.kind==='oferta'){
+        el('return-to-start').checked=saved.roundTrip===true;
+        el('return-to-start').onchange();
+      }
+      for(const [key,point] of Object.entries(coordinates??{}))setNoticePoint(key,...point);
+      el('location-status').textContent='';
+    }
+    el('summary').textContent=previewSummary;
+    el('discard-preview').hidden=false;
+    el('publish').textContent=isVehicle?'Guardar vehículo':'Publicar aviso';
+    el('publish').disabled=!isVehicle;
+    el('publish').hidden=false;
+  }catch{
+    pending=null;
+    el('locations').hidden=true;el('publish').hidden=true;
+  }finally{
+    restoringPreview=false;
+    if(!pending)savePreview();
+  }
+}
+
 async function loadBoard(notice){
   const response=await fetch('/api/notices',{method:notice?'POST':'GET',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:notice?JSON.stringify(notice):undefined});
   const data=await response.json();if(!response.ok)throw Error(data.error);
@@ -314,10 +369,10 @@ async function fleetContext(messages){
   return [{role:'user',content:'Mis fichas guardadas para referencia: '+JSON.stringify(vehicles)},...messages];
 }
 el('discard-preview').onclick=()=>{
-  pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='Vista previa cancelada. Podés corregir los datos en el chat.';
+  pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='Vista previa cancelada. Podés corregir los datos en el chat.';
 };
 el('preview').onclick=async()=>{
-  pending=null;el('locations').hidden=true;el('publish').hidden=true;
+  pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;
   const messages=el('draft').value.trim()?[...history,{role:'user',content:el('draft').value.trim()}]:history;
   if(!messages.length){el('summary').textContent='Contá qué necesitás llevar o qué viaje ofrecés.';return;}
   el('preview').disabled=true;
@@ -336,6 +391,7 @@ el('preview').onclick=async()=>{
       const v=data.vehicle;
       el('summary').textContent=[v.name,v.brand,v.model,v.type,v.year,v.fuel,v.litersPer100Km+' L/100 km',v.maxKg+' kg',v.volumeM3+' m³',
         [v.lengthM,v.widthM,v.heightM].join(' × ')+' m',...v.compartments.map(c=>c.name+' ('+c.maxKg+' kg, '+c.volumeM3+' m³'+(c.lengthM!=null?', interior '+[c.lengthM,c.widthM,c.heightM].join(' × ')+' m':'')+')'),...v.restrictions,...(v.equipment??[]),...(v.excludedCargo??[]).map(c=>'Excluye '+c)].filter(Boolean).join(' · ');
+      previewSummary=el('summary').textContent;savePreview();
       el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
     }
     el('publish').textContent='Publicar aviso';
@@ -358,39 +414,48 @@ el('preview').onclick=async()=>{
     const contextLabels={originJurisdiction:'Jurisdicción de origen',destinationJurisdiction:'Jurisdicción de destino',flexibility:'Flexibilidad',requestType:'Tipo de pedido',product:'Producto',availability:'Disponibilidad'};
     for(const [key,value] of Object.entries(data.context??{}))if(contextLabels[key])el('summary').textContent+=' · '+contextLabels[key]+': '+value;
     prepareEndpoints(data);
+    previewSummary=el('summary').textContent;savePreview();
     el('publish').hidden=false;
-  }catch(e){pending=null;el('publish').hidden=true;el('summary').textContent='No se pudo preparar el aviso. '+e.message;}
+  }catch(e){pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='No se pudo preparar el aviso. '+e.message;}
   finally{el('preview').disabled=false;}
 };
 el('publish').onclick=async()=>{
-  if(pending?.kind==='vehiculo'){
+  const draft=pending;
+  if(draft?.kind==='vehiculo'){
     el('publish').disabled=true;
     try{
-      const response=await fetch('/api/vehicles',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:pending.editId||pending.id,vehicle:pending.vehicle})});
+      const response=await fetch('/api/vehicles',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify({id:draft.editId||draft.id,vehicle:draft.vehicle})});
       if(!response.ok)throw Error((await response.json()).error);
-      savedFleet=(await response.json()).vehicles;pending=null;el('discard-preview').hidden=true;el('summary').textContent='Vehículo guardado en tu perfil.';el('publish').hidden=true;
-    }catch(e){el('summary').textContent=e.message;}finally{el('publish').disabled=false;}
+      savedFleet=(await response.json()).vehicles;
+      if(pending!==draft)return;
+      pending=null;savePreview();el('discard-preview').hidden=true;el('summary').textContent='Vehículo guardado en tu perfil.';el('publish').hidden=true;
+    }catch(e){if(pending===draft)el('summary').textContent=e.message;}
+    finally{if(pending===draft)el('publish').disabled=false;}
     return;
   }
-  if(!pending || !el('confirm-points').checked)return;
+  if(!draft || !el('confirm-points').checked)return;
   const endpoints=['origin','destination'].map(key=>el('point-'+key).value.trim());
   if(endpoints.some(value=>!value)){el('summary').textContent='Completá los dos lugares y confirmalos.';return;}
   const alias=el('profile-name').value.trim();
   if(!alias){el('location-status').textContent='Escribí el nombre o alias que querés usar.';return;}
-  if(pending.kind==='pedido' && pending.coordinates.home){
-    pending.homeReference=el('point-home').value.trim();
+  const published={...draft,alias,endpoints,logisticsConfirmed:true};
+  if(published.kind==='pedido' && published.coordinates.home){
+    published.homeReference=el('point-home').value.trim();
   }
-  pending.alias=alias;
-  pending.logisticsConfirmed=true;
-  if(pending.kind==='pedido' && pending.estimate)pending.estimateConfirmed=true;
-  if(pending.kind==='oferta'){
-    pending.returnToStart=el('return-to-start').checked;
-    pending.returnStart=pending.returnToStart?el('return-start').value:null;
+  if(published.kind==='pedido' && published.estimate)published.estimateConfirmed=true;
+  if(published.kind==='oferta'){
+    published.returnToStart=el('return-to-start').checked;
+    published.returnStart=published.returnToStart?el('return-start').value:null;
   }
-  pending.endpoints=endpoints;
   el('publish').disabled=true;
-  try{await loadBoard(pending);localStorage.setItem('camino.alias',alias);pending=null;el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;el('summary').textContent='Aviso guardado. Podés volver para consultar nuevas coincidencias.';}
-  catch(e){el('summary').textContent=e.message;}finally{el('publish').disabled=false;}
+  try{
+    await loadBoard(published);localStorage.setItem('camino.alias',alias);
+    // Si la persona abrió otra vista previa durante el guardado, el resultado
+    // pertenece a la ficha anterior y no debe borrar el borrador actual.
+    if(pending!==draft)return;
+    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;el('summary').textContent='Aviso guardado. Podés volver para consultar nuevas coincidencias.';
+  }catch(e){if(pending===draft)el('summary').textContent=e.message;}
+  finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
 el('refresh').onclick=()=>loadBoard().catch(e=>{el('list').textContent=e.message;});
 el('refresh').onclick();
@@ -414,7 +479,7 @@ function setNoticePoint(key,lat,lng){
   }
   const input=el('point-'+key);
   if(extra){
-    input.textContent=lat.toFixed(6)+', '+lng.toFixed(6);el('confirm-points').checked=false;el('publish').disabled=true;return;
+    input.textContent=lat.toFixed(6)+', '+lng.toFixed(6);el('confirm-points').checked=false;el('publish').disabled=true;savePreview();return;
   }
   if(!input.value.trim()||/^-?[\d.]+, -?[\d.]+$/.test(input.value))input.value=lat.toFixed(6)+', '+lng.toFixed(6);
   input.oninput();
@@ -429,8 +494,11 @@ function prepareEndpoints(data){
   el('point-legend').textContent=trip?'Tu recorrido previsto':'Recorrido del objeto';
   el('return-leg').hidden=!trip;el('return-to-start').checked=trip&&data.returnToStart===true;
   el('return-start').value=data.returnStart||'';
-  el('return-to-start').onchange=()=>{el('return-time').hidden=!trip||!el('return-to-start').checked;};
-  el('return-to-start').onchange();
+  function updateReturnTime(){el('return-time').hidden=!trip||!el('return-to-start').checked;}
+  function reviewChanges(){el('confirm-points').checked=false;el('publish').disabled=true;savePreview();}
+  el('return-to-start').onchange=()=>{updateReturnTime();reviewChanges();};
+  el('return-start').oninput=reviewChanges;
+  updateReturnTime();
   for(const [index,key] of ['origin','destination'].entries()){
     el(key+'-label').textContent=labels[index];
     el(key+'-option').textContent=labels[index];
@@ -507,6 +575,7 @@ function prepareEndpoints(data){
     noticeMap.invalidateSize();
   }
   el('profile-name').value=localStorage.getItem('camino.alias')||'';
+  el('profile-name').oninput=savePreview;
   el('confirmation-label').textContent=data.kind==='pedido'
     ?'Confirmo los lugares, que ya pedí el producto y que la carga es legal y segura para este vehículo. El viajante solo la transporta.'+(data.estimate?' También confirmo los máximos con margen de la vista previa.':'')
     :'Confirmo los lugares y que ya tenía previsto este viaje por un motivo propio.';
@@ -519,7 +588,7 @@ function prepareEndpoints(data){
     input.placeholder=key==='home'?'Dirección o referencia rural':key==='origin'?data.origin:data.destination;
     // Ignore late fixes after a new preview or manual correction.
     const preview=pending;
-    input.oninput=()=>{el('confirm-points').checked=false;el('publish').disabled=true;};
+    input.oninput=reviewChanges;
     gps.onclick=()=>{
       if(!navigator.geolocation){el('location-status').textContent='Escribí el lugar. Este navegador no ofrece ubicación.';return;}
       const previous=input.value;
@@ -542,3 +611,5 @@ function prepareEndpoints(data){
     el('publish').disabled=!el('confirm-points').checked;
   };
 }
+
+restorePreview();

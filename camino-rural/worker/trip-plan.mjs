@@ -1,5 +1,6 @@
 import {bookingRows,bookingResult,bookingError,ensureBookings,noticeRecord,activeLoads,currentPolicy} from './bookings.mjs';
-import {logisticsRoute} from './planner.mjs';
+import {logisticsRoute,NoFeasibleRoute,RouteSearchLimit} from './planner.mjs';
+import {roadRoute} from './routes.mjs';
 
 // El plano completo contiene accesos privados de varios vecinos. El viajante
 // ve todas las paradas; cada vecino recibe únicamente las propias y su ETA.
@@ -25,7 +26,7 @@ export async function tripPlanApi(request,env){
   const trip=await noticeRecord(db,id);
   const rows=await bookingRows(db,'SELECT shipment,state,amount,sector,neighbor,version FROM bookings WHERE trip=? ORDER BY rowid',id);
   const active=rows.filter(b=>activeLoads.includes(b.state)),orders=await Promise.all(active.map(b=>noticeRecord(db,b.shipment)));
-  const key=JSON.stringify([trip.starts,trip.ends,active.map(b=>[b.shipment,b.version])]);
+  const key=JSON.stringify([trip.starts,trip.ends,trip.returnStarts??null,active.map(b=>[b.shipment,b.version])]);
   const [cached]=await bookingRows(db,'SELECT value FROM trip_plans WHERE trip=? AND revision=?',id,key);
   let plan=cached?JSON.parse(cached.value):null;
   if(!plan){
@@ -38,7 +39,11 @@ export async function tripPlanApi(request,env){
       plan.geometry=response.ok?(await response.json()).route.geometry:null;
       // Una ruta sin geometría permite mostrar horarios, pero debe reintentarse.
       if(plan.geometry)await db.prepare('INSERT INTO trip_plans VALUES(?,?,?) ON CONFLICT(trip) DO UPDATE SET revision=excluded.revision,value=excluded.value').bind(id,key,JSON.stringify(plan)).run();
-    }catch{return bookingError('El proveedor no pudo verificar la ruta actual. Volvé a consultar.',503);}
+    }catch(error){
+      if(error instanceof RouteSearchLimit)return bookingError(error.message,503);
+      if(error instanceof NoFeasibleRoute)return bookingError(error.message,409);
+      return bookingError('El proveedor no pudo verificar la ruta actual. Volvé a consultar.',503);
+    }
   }
   if(!access.driver){
     const own=new Set(rows.filter(b=>b.neighbor===owner).map(b=>b.shipment));

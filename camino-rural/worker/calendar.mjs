@@ -3,6 +3,14 @@
 // con una lista vacía para feriados. Los intervalos que cruzan medianoche se
 // representan como dos franjas de días consecutivos.
 const calendarDayMs=86400000, argentinaOffset=10800000;
+export function argentinaInstant(value){
+  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value))return NaN;
+  const instant=Date.parse(value+':00-03:00');
+  // El parseo de Date normaliza días inexistentes. El formulario y el backend
+  // deben conservar exactamente la fecha civil que eligió el usuario.
+  return Number.isFinite(instant)&&new Date(instant-argentinaOffset).toISOString().slice(0,16)===value?instant:NaN;
+}
+
 const clockMinute=s=>s==='24:00'?1440:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):NaN;
 const validSlot=slot=>Array.isArray(slot)&&slot.length===2&&slot.every(s=>typeof s==='string')&&clockMinute(slot[0])<clockMinute(slot[1]);
 export function validateHours(hours){

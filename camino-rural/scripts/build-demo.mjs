@@ -5,6 +5,8 @@ if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('VERSION debe tener tres compone
 const versioned=path=>read(path).replaceAll('{{VERSION}}',version);
 const {renderChangelog}=await import('./changelog.mjs');
 const changelog=renderChangelog(version);
+// Embed the logo so the Worker and local runner serve the same asset without relying on Postimages.
+const logo=readFileSync('public/enjambre-rural.png').toString('base64');
 const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
@@ -13,6 +15,7 @@ writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','ta
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/api/version')return Response.json({version:${JSON.stringify(version)}},{headers:{'Cache-Control':'no-store'}});
+ if(path==='/enjambre-rural.png')return new Response(Uint8Array.from(atob(${JSON.stringify(logo)}),char=>char.charCodeAt(0)),{headers:{'content-type':'image/png'}});
  if(path==='/theme.css')return new Response(${JSON.stringify(read('public/theme.css'))},{headers:{'content-type':'text/css; charset=utf-8'}});
  if(path==='/changelog')return new Response(${JSON.stringify(changelog)},{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'}});
  if(path==='/admin')return new Response(${JSON.stringify(versioned('public/admin.html'))},{headers:{'content-type':'text/html; charset=utf-8'}});
@@ -22,6 +25,7 @@ export default {async fetch(request,env){
  if(path==='/api/trip-plan')return tripPlanApi(request,env);
  if(path==='/api/bookings')return bookingApi(request,env);
  if(path==='/operations.js')return new Response(${JSON.stringify(read('public/operations.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
+ if(path==='/trip-economics.js')return new Response(${JSON.stringify(read('public/trip-economics.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
  if(path==='/api/address')return addressSearch(request,env);
  if(path==='/api/route')return roadRoute(request,env);
  if(path==='/api/vehicles')return vehicles(request,env);

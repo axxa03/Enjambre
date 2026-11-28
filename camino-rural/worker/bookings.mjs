@@ -1,6 +1,6 @@
-import {individualDistance} from './detours.mjs';
+import {verifiedRoad,individualDistance} from './detours.mjs';
 import {compatibleCargo} from './cargo.mjs';
-import {logisticsRoute} from './planner.mjs';
+import {logisticsRoute,RouteSearchLimit} from './planner.mjs';
 import {demoPolicy,validatePolicy,transportQuote} from './tariffs.mjs';
 
 const bookingSchema=[
@@ -47,6 +47,7 @@ const bookingSchema=[
     reason TEXT NOT NULL,level INTEGER REFERENCES penalty_levels(level))`,
   'CREATE TABLE IF NOT EXISTS matching_errors(id INTEGER PRIMARY KEY,trip TEXT,shipment TEXT,message TEXT NOT NULL,at REAL NOT NULL)',
   'CREATE TABLE IF NOT EXISTS reschedules(booking TEXT PRIMARY KEY,trip TEXT NOT NULL,proposed_at REAL NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS reschedule_times(booking TEXT PRIMARY KEY,starts REAL NOT NULL,ends REAL NOT NULL,return_starts REAL)',
   'CREATE TABLE IF NOT EXISTS notice_phases(id TEXT PRIMARY KEY,phase TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS trip_plans(trip TEXT PRIMARY KEY,revision TEXT NOT NULL,value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS proof_images(event_id TEXT PRIMARY KEY,booking TEXT NOT NULL,content TEXT NOT NULL)'
@@ -66,9 +67,19 @@ export async function currentPolicy(db){
 }
 export const activeLoads=['confirmado','retiro pendiente','retirado','en tránsito','incidencia'];
 const positiveMoney=n=>Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<1e-6;
+const minimumTurnMinutes=20;
+const turnLengthIsValid=(minutes,now)=>Number.isSafeInteger(minutes)&&minutes>=minimumTurnMinutes&&Number.isSafeInteger(now+minutes*60000);
 const bookingUUID=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 export const bookingError=(message,status=400)=>Response.json({error:message},{status});
 export const bookingResult=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
+
+// La consulta vial ocurre fuera de SQLite. Al escribir se comprueba que el
+// itinerario evaluado siga publicado, con sus horarios y regreso intactos.
+const checkedTripExists=`EXISTS(SELECT 1 FROM notices t JOIN notice_capacity c ON c.notice_id=t.id
+  WHERE t.id=? AND t.starts=? AND t.ends=? AND t.starts>?
+    AND json_extract(c.details,'$.returnStarts') IS ?
+    AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=t.id AND p.phase IN ('en curso','cancelado','finalizado')))`;
+const checkedTripArgs=(trip,now)=>[trip.id,trip.starts,trip.ends,now,trip.returnStarts??null];
 
 export async function noticeRecord(db,id){
   const [row]=await bookingRows(db,`SELECT n.*,c.volume_m3 AS volume,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id WHERE n.id=?`,id);
@@ -79,14 +90,20 @@ export function selectCompartment(trip,order,booked,policy){
   compatibleCargo(order,trip,policy);
   const kg=booked.reduce((sum,b)=>sum+b.kg,0),volume=booked.reduce((sum,b)=>sum+b.volume,0);
   if(kg+order.kg>trip.kg||volume+order.volume>trip.volume)throw Error('El conjunto supera la capacidad ofrecida.');
-  const dims=[order.lengthM,order.widthM,order.heightM].sort((a,b)=>a-b);
+  const upright=order.cargo?.needs.includes('posición vertical');
+  // La carga vertical sólo gira sobre el piso. La altura debe comparar
+  // contra la altura útil del sector, aunque el bulto quepa acostado.
+  const horizontal=[order.lengthM,order.widthM];
+  const dims=(upright?horizontal:[...horizontal,order.heightM]).sort((a,b)=>a-b);
   for(const c of trip.vehicle.compartments){
     const load=trip.loads.find(l=>l.name===c.name);
     if(!load?.available)continue;
     // En fichas antiguas solo se conocen las dimensiones exteriores. El
     // viajante deberá verificar la abertura y el encaje antes de aceptar.
-    const box=[c.lengthM??trip.vehicle.lengthM,c.widthM??trip.vehicle.widthM,c.heightM??trip.vehicle.heightM].sort((a,b)=>a-b);
-    if(dims.some((d,i)=>d>box[i]))continue;
+    const height=c.heightM??trip.vehicle.heightM;
+    const floor=[c.lengthM??trip.vehicle.lengthM,c.widthM??trip.vehicle.widthM];
+    const box=(upright?floor:[...floor,height]).sort((a,b)=>a-b);
+    if((upright&&order.heightM>height)||dims.some((d,i)=>d>box[i]))continue;
     const reserved=booked.filter(b=>b.sector===c.name);
     if(reserved.reduce((n,b)=>n+b.kg,load.kg)+order.kg<=c.maxKg&&reserved.reduce((n,b)=>n+b.volume,load.volumeM3)+order.volume<=c.volumeM3)return c.name;
   }
@@ -103,11 +120,24 @@ async function assess(db,env,trip,order,policy){
   const sector=selectCompartment(trip,order,items,policy);
   const plan=await logisticsRoute(trip,[...items,order],env);
   const individual=items.length?await logisticsRoute(trip,[order],env):plan;
-  const distance=await individualDistance(trip,individual,env);
-  const quote=transportQuote(trip,order,distance,policy);
   // Las confirmaciones concurrentes alteran esta suma monotónica. SQLite
   // vuelve a comprobarla dentro del UPDATE antes de reservar el sector.
-  return {plan,individual,sector,quote,revision:tripRows.reduce((n,b)=>n+b.version,0),income:confirmed.reduce((n,b)=>n+b.amount,0),minimum:trip.minimumFee};
+  return {plan,individual,sector,revision:tripRows.reduce((n,b)=>n+b.version,0),income:confirmed.reduce((n,b)=>n+b.amount,0),minimum:trip.minimumFee};
+}
+
+async function priceOffer(db,env,trip,order,individual,policy){
+  // Para confirmar o reprogramar se valida la matriz vial, sin volver a
+  // calcular la tarifa ya acordada ni depender de la geometría para cotizar.
+  if(!trip.baseGeometry?.length||trip.baseDistanceM==null){
+    // Un aviso antiguo o publicado durante una caída fija su referencia en
+    // la primera verificación. Dos consultas concurrentes reutilizan al ganador.
+    const base=await verifiedRoad(individual.stops.filter(s=>!s.orderId),env);
+    await db.prepare(`UPDATE notice_capacity SET details=json_set(details,'$.baseGeometry',json(?),'$.baseDistanceM',?)
+      WHERE notice_id=? AND (json_extract(details,'$.baseGeometry') IS NULL OR json_extract(details,'$.baseDistanceM') IS NULL)`)
+      .bind(JSON.stringify(base.geometry.coordinates),base.distance,trip.id).run();
+    trip=await noticeRecord(db,trip.id);
+  }
+  return transportQuote(trip,order,await individualDistance(trip,individual,env),policy);
 }
 
 export async function expireBookings(db,now){
@@ -121,7 +151,7 @@ async function bookingBoard(db,owner){
     (SELECT details FROM notice_capacity WHERE notice_id=shipment) AS cargo,
     (SELECT json_extract(details,'$.vehicle.restrictions') FROM notice_capacity WHERE notice_id=trip) AS restrictions,
     (SELECT r.trip FROM reschedules r WHERE r.booking=bookings.id) AS proposedTrip,
-    (SELECT n.starts FROM reschedules r JOIN notices n ON n.id=r.trip WHERE r.booking=bookings.id) AS proposedStart,
+    (SELECT COALESCE(s.starts,n.starts) FROM reschedules r JOIN notices n ON n.id=r.trip LEFT JOIN reschedule_times s ON s.booking=r.booking WHERE r.booking=bookings.id) AS proposedStart,
     CASE WHEN driver=? THEN 'viajante' ELSE 'vecino' END AS role,
     CASE WHEN neighbor=? AND state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia') THEN delivery_code END AS code
     FROM bookings WHERE driver=? OR neighbor=? ORDER BY updated DESC`,owner,owner,owner,owner);
@@ -177,16 +207,28 @@ export async function bookingApi(request,env){
       if(declined)return bookingError('Esta oferta fue rechazada.',409);
       if(selected)return bookingError('El pedido ya tiene una oferta seleccionada.',409);
       let assessment;
-      try{assessment=await assess(db,env,trip,order,policy);}catch(e){
+      let visible;
+      try{
+        assessment=await assess(db,env,trip,order,policy);
+        [visible]=await bookingRows(db,'SELECT * FROM visible_quotes WHERE trip=? AND shipment=?',trip.id,order.id);
+        if(!visible){
+          const quote=await priceOffer(db,env,trip,order,assessment.individual,policy);
+          // El reloj comienza cuando se puede mostrar el precio. Recargar el
+          // panel reutiliza el importe y el plazo de la primera consulta.
+          const issued=Date.now();
+          await db.prepare(`INSERT OR IGNORE INTO visible_quotes
+            SELECT ?,?,?,?,? WHERE ${checkedTripExists}
+            AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)
+            AND NOT EXISTS(SELECT 1 FROM notice_phases WHERE id=? AND phase IN ('en curso','cancelado','finalizado'))`)
+            .bind(trip.id,order.id,issued,issued+minimumTurnMinutes*60000,JSON.stringify(quote),...checkedTripArgs(trip,issued),order.id,order.starts,order.ends,order.id).run();
+          [visible]=await bookingRows(db,'SELECT * FROM visible_quotes WHERE trip=? AND shipment=?',trip.id,order.id);
+        }
+      }catch(e){
         await db.prepare('INSERT INTO matching_errors(trip,shipment,message,at) VALUES(?,?,?,?)').bind(trip.id,order.id,e.message,now).run();throw e;
       }
       const {individual:plan,minimum,income}=assessment;
-      // La primera consulta vuelve visible el precio. Recargar el panel no
-      // modifica su importe ni extiende el turno del vecino.
-      const issued=Date.now();
-      await db.prepare('INSERT OR IGNORE INTO visible_quotes VALUES(?,?,?,?,?)').bind(trip.id,order.id,issued,issued+20*60000,JSON.stringify(assessment.quote)).run();
-      const [visible]=await bookingRows(db,'SELECT * FROM visible_quotes WHERE trip=? AND shipment=?',trip.id,order.id);
-      if(!visible||visible.expires<=Date.now())return bookingError('Venció esta oferta inicial. Podés continuar con otros viajantes.',409);
+      if(!visible)return bookingError('El viaje o el pedido cambió. Volvé a consultar la oferta.',409);
+      if(visible.expires<=Date.now())return bookingError('Venció esta oferta inicial. Podés continuar con otros viajantes.',409);
       const quote=JSON.parse(visible.value);
       if(input.action==='consultar')return bookingResult({quote,expires:visible.expires,
         // El vecino compara su propia entrega. La recaudación, las paradas y
@@ -195,22 +237,22 @@ export async function bookingApi(request,env){
         meetsMinimum:quote.amount==null?null:income+quote.amount>=minimum,
         durationMinutes:plan.durationMinutes,extraKm:quote.distances?(quote.distances.inside+quote.distances.outside+quote.distances.delivery)/1000:plan.marginalMeters/1000,
         conditions:['El viajante debe verificar el encaje y aceptar el pedido.',...(order.partiallyDeclared?['Contenido parcialmente declarado. El viajante debe aceptar expresamente.']:[]),...(order.pickups??[]).filter(p=>p.merchant&&!p.hoursConfirmed).map(p=>'Horario sin confirmar: '+p.name),...(trip.vehicle.restrictions??[])]});
-      if(input.waitMinutes===undefined)input.waitMinutes=20;
-      if(!Number.isSafeInteger(input.waitMinutes)||input.waitMinutes<20||!Number.isSafeInteger(Date.now()+input.waitMinutes*60000))throw Error('El plazo mínimo es de 20 minutos.');
+      const requestedMinutes=input.waitMinutes===undefined?minimumTurnMinutes:input.waitMinutes;
+      if(!turnLengthIsValid(requestedMinutes,Date.now()))throw Error('El plazo mínimo es de 20 minutos.');
       const proposed=input.proposal!=null;
       const amount=proposed?input.proposal:quote.amount;
       if(input.expectedAmount!=null&&quote.amount!==input.expectedAmount)return bookingError('La tarifa cambió. Consultá nuevamente la oferta.',409);
       if(!positiveMoney(amount))throw Error('Indicá una propuesta de transporte o configurá la tarifa inicial.');
-      const availableAt=Date.now(),expires=availableAt+20*60000,id=crypto.randomUUID();
+      const availableAt=Date.now(),expires=availableAt+minimumTurnMinutes*60000,id=crypto.randomUUID();
       const state=input.action==='descartar'?'rechazado':proposed?'negociación':'pendiente de confirmación';
       const insert=db.prepare(`INSERT INTO bookings(id,trip,shipment,driver,neighbor,state,version,expires,amount,proposer,event,updated,action_id)
-        SELECT ?,?,?,?,?,?,1,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notice_phases WHERE id IN (?,?) AND phase IN ('en curso','cancelado','finalizado'))
-        AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)
+        SELECT ?,?,?,?,?,?,1,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notice_phases WHERE id=? AND phase IN ('en curso','cancelado','finalizado'))
+        AND ${checkedTripExists}
         AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=? AND state NOT IN ('negociación','pendiente de confirmación','rechazado','cancelado','liberado','vencido'))
-        AND EXISTS(SELECT 1 FROM visible_quotes WHERE trip=? AND shipment=? AND expires>?)
-        AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)`).bind(id,trip.id,order.id,trip.owner,owner,state,expires,amount,proposed?'vecino':'sistema',state==='rechazado'?'Oferta inicial rechazada':'Oferta seleccionada por el vecino',availableAt,input.actionId,trip.id,order.id,trip.id,trip.starts,trip.ends,order.id,trip.id,order.id,availableAt,order.id,order.starts,order.ends);
+        AND EXISTS(SELECT 1 FROM visible_quotes WHERE trip=? AND shipment=? AND available=? AND expires>?)
+        AND EXISTS(SELECT 1 FROM notices WHERE id=? AND starts=? AND ends=?)`).bind(id,trip.id,order.id,trip.owner,owner,state,expires,amount,proposed?'vecino':'sistema',state==='rechazado'?'Oferta inicial rechazada':'Oferta seleccionada por el vecino',availableAt,input.actionId,order.id,...checkedTripArgs(trip,availableAt),order.id,trip.id,order.id,visible.available,availableAt,order.id,order.starts,order.ends);
       const [inserted]=await db.batch([insert,db.prepare("INSERT INTO initial_quotes SELECT id,? FROM bookings WHERE id=?").bind(JSON.stringify({...quote,available:visible.available,expires:visible.expires}),id),
-        db.prepare('DELETE FROM visible_quotes WHERE trip=? AND shipment=? AND EXISTS(SELECT 1 FROM bookings WHERE id=?)').bind(trip.id,order.id,id),db.prepare('INSERT INTO response_terms SELECT id,20,? FROM bookings WHERE id=?').bind(input.waitMinutes>20?input.waitMinutes:null,id)]);
+        db.prepare('DELETE FROM visible_quotes WHERE trip=? AND shipment=? AND EXISTS(SELECT 1 FROM bookings WHERE id=?)').bind(trip.id,order.id,id),db.prepare('INSERT INTO response_terms SELECT id,?,? FROM bookings WHERE id=?').bind(minimumTurnMinutes,requestedMinutes>minimumTurnMinutes?requestedMinutes:null,id)]);
       if(!(inserted.meta?.changes??inserted.changes))return bookingError('El viaje o el pedido cambió. Actualizá la oferta.',409);
     }else{
       const [b]=await bookingRows(db,'SELECT * FROM bookings WHERE id=? AND (driver=? OR neighbor=?)',input.id,owner,owner);
@@ -222,7 +264,7 @@ export async function bookingApi(request,env){
       let alternate=null;
       switch(input.action){
         case 'proponer':
-          if(!pending||b.proposer==='sistema'&&role!=='viajante'||b.proposer===role||!positiveMoney(input.amount))throw Error('Propuesta fuera de turno o monto inválido.');
+          if(!pending||b.state==='pendiente de confirmación'&&b.proposer!=='sistema'||b.proposer==='sistema'&&role!=='viajante'||b.proposer===role||!positiveMoney(input.amount))throw Error('Propuesta fuera de turno o monto inválido.');
           state='negociación';amount=input.amount;proposer=role;event='Propuesta de transporte del '+role;break;
         case 'acordar':
           if(b.state!=='negociación'||b.proposer===role)throw Error('No hay una propuesta de la otra parte.');
@@ -262,15 +304,20 @@ export async function bookingApi(request,env){
             alternate=await noticeRecord(db,input.trip);
           }else{
             if(role!=='vecino')throw Error('El vecino debe aceptar el cambio.');
-            const [proposal]=await bookingRows(db,'SELECT trip FROM reschedules WHERE booking=?',b.id);
+            const [proposal]=await bookingRows(db,`SELECT r.trip,s.starts,s.ends,s.return_starts FROM reschedules r
+              LEFT JOIN reschedule_times s ON s.booking=r.booking WHERE r.booking=?`,b.id);
             if(!proposal)throw Error('Falta una propuesta de reprogramación.');
             alternate=await noticeRecord(db,proposal.trip);
+            // El usuario acepta los horarios que vio al recibir la propuesta.
+            // Una propuesta antigua sin esa copia se debe volver a emitir.
+            if(proposal.starts!==alternate.starts||proposal.ends!==alternate.ends||proposal.return_starts!==(alternate.returnStarts??null))
+              return bookingError('Cambiaron los horarios del viaje alternativo. El viajante debe volver a proponerlo.',409);
           }
           if(alternate.owner!==b.driver||alternate.kind!=='oferta')throw Error('El viaje alternativo debe pertenecer al viajante.');
-          await assess(db,env,alternate,await noticeRecord(db,b.shipment),policy);
+          revision=(await assess(db,env,alternate,await noticeRecord(db,b.shipment),policy)).revision;
           if(input.action==='reprogramar'){event='Viajante propuso reprogramar en otro viaje previsto';}
           else{
-            if(!Number.isSafeInteger(input.waitMinutes)||input.waitMinutes<20)throw Error('Indicá el plazo para la nueva confirmación.');
+            if(!turnLengthIsValid(input.waitMinutes,Date.now()))throw Error('Indicá al menos 20 minutos para la nueva confirmación.');
             state='liberado';event='Vecino aceptó la reprogramación. Solicitud trasladada al viaje alternativo';
           }
           break;
@@ -288,37 +335,50 @@ export async function bookingApi(request,env){
       }
       if(!validatePhoto(input.photo)||(input.photo&&!['retirar','entregar','incidencia'].includes(input.action)))throw Error('Comprobante fotográfico inválido.');
       const [terms]=await bookingRows(db,'SELECT * FROM response_terms WHERE booking=?',b.id);
-      const agreed=input.acceptLonger===true&&role==='viajante'&&terms?.requested?terms.requested:terms?.minutes??20;
+      const agreed=input.acceptLonger===true&&role==='viajante'&&terms?.requested?terms.requested:terms?.minutes??minimumTurnMinutes;
       const newTurn=['proponer','acordar'].includes(input.action);
       const changedAt=Date.now();
       const expires=newTurn?changedAt+agreed*60000:b.expires;
+      const checkedTrip=alternate??trip;
       const update=db.prepare(`UPDATE bookings SET expires=?,state=?,amount=?,sector=?,plan=?,delivery_code=?,proposer=?,event=?,updated=?,action_id=?,version=version+1
-        WHERE id=? AND version=? AND (? IS NULL OR ?=(SELECT SUM(version) FROM bookings WHERE trip=?))
-        AND (? IS NULL OR EXISTS(SELECT 1 FROM notices WHERE id=bookings.trip AND starts>?))
+        WHERE id=? AND version=? AND (? IS NULL OR (
+          ?=COALESCE((SELECT SUM(version) FROM bookings WHERE trip=?),0) AND ${checkedTripExists}))
         AND (state NOT IN ('negociación','pendiente de confirmación') OR expires>?)`)
-        .bind(expires,state,amount,sector,plan,code,proposer,event,changedAt,input.actionId,b.id,b.version,revision,revision,b.trip,revision,changedAt,changedAt);
+        .bind(expires,state,amount,sector,plan,code,proposer,event,changedAt,input.actionId,b.id,b.version,revision,revision,checkedTrip.id,...checkedTripArgs(checkedTrip,changedAt),changedAt);
       const writes=[update];
       if(newTurn&&agreed===terms?.requested)writes.push(db.prepare('UPDATE response_terms SET minutes=?,requested=NULL WHERE booking=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)').bind(agreed,b.id,b.id,input.actionId));
       // El cierre de competidores y la reserva del ganador comparten transacción.
       if(state==='confirmado')writes.push(db.prepare(`UPDATE bookings SET state='rechazado',version=version+1,event='Asignado a otro viajante',updated=?,action_id=lower(hex(randomblob(16)))
         WHERE shipment=? AND id<>? AND state IN ('negociación','pendiente de confirmación') AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)`).bind(changedAt,b.shipment,b.id,b.id,input.actionId));
-      if(input.action==='reprogramar')writes.push(db.prepare(`INSERT INTO reschedules SELECT id,?,? FROM bookings WHERE id=? AND action_id=?
-        ON CONFLICT(booking) DO UPDATE SET trip=excluded.trip,proposed_at=excluded.proposed_at`).bind(alternate.id,changedAt,b.id,input.actionId));
+      if(state==='confirmado')writes.push(db.prepare('DELETE FROM visible_quotes WHERE shipment=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)').bind(b.shipment,b.id,input.actionId));
+      if(input.action==='reprogramar'){
+        writes.push(db.prepare(`INSERT INTO reschedules SELECT id,?,? FROM bookings WHERE id=? AND action_id=?
+          ON CONFLICT(booking) DO UPDATE SET trip=excluded.trip,proposed_at=excluded.proposed_at`).bind(alternate.id,changedAt,b.id,input.actionId));
+        writes.push(db.prepare(`INSERT INTO reschedule_times SELECT id,?,?,? FROM bookings WHERE id=? AND action_id=?
+          ON CONFLICT(booking) DO UPDATE SET starts=excluded.starts,ends=excluded.ends,return_starts=excluded.return_starts`)
+          .bind(alternate.starts,alternate.ends,alternate.returnStarts??null,b.id,input.actionId));
+      }
       if(input.action==='aceptar reprogramación'){
-        const expires=changedAt+20*60000;
+        const expires=changedAt+minimumTurnMinutes*60000,newBooking=crypto.randomUUID();
         // Liberar el original y crear el pendiente se confirman juntos. El
         // índice de pedido activo excluye dos asignaciones en simultáneo.
         writes.push(db.prepare(`INSERT INTO bookings(id,trip,shipment,driver,neighbor,state,version,expires,amount,proposer,event,updated,action_id)
           SELECT ?,?,shipment,driver,neighbor,'pendiente de confirmación',1,?,amount,'sistema','Reprogramado: el viajante debe confirmar nuevamente',?,? FROM bookings WHERE id=? AND action_id=?`)
-          .bind(crypto.randomUUID(),alternate.id,expires,changedAt,crypto.randomUUID(),b.id,input.actionId));
+          .bind(newBooking,alternate.id,expires,changedAt,crypto.randomUUID(),b.id,input.actionId));
+        writes.push(db.prepare('INSERT INTO response_terms SELECT id,?,? FROM bookings WHERE id=?')
+          .bind(minimumTurnMinutes,input.waitMinutes>minimumTurnMinutes?input.waitMinutes:null,newBooking));
       }
-      if(b.state==='incidencia'&&state!=='incidencia')writes.push(db.prepare('DELETE FROM reschedules WHERE booking=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)').bind(b.id,b.id,input.actionId));
+      if(b.state==='incidencia'&&state!=='incidencia'){
+        for(const table of ['reschedules','reschedule_times'])writes.push(db.prepare(`DELETE FROM ${table}
+          WHERE booking=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND action_id=?)`).bind(b.id,b.id,input.actionId));
+      }
       if(input.photo)writes.push(db.prepare('INSERT INTO proof_images SELECT ?,id,? FROM bookings WHERE id=? AND action_id=?').bind(input.actionId,input.photo,b.id,input.actionId));
       const [result]=await db.batch(writes);
       if((result.meta?.changes??result.changes)===0)return bookingError('Cambió el viaje o venció la solicitud. Actualizá el panel.',409);
     }
     return bookingResult(await bookingBoard(db,owner));
   }catch(e){
+    if(e instanceof RouteSearchLimit)return bookingError(e.message,503);
     if(/UNIQUE constraint/.test(e.message))return bookingError('Este pedido ya tiene una solicitud activa.',409);
     return bookingError(e.message);
   }

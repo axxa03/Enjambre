@@ -4,7 +4,7 @@ export async function fetchRoadData(url,operation){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),20000);
   try{
-    const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Camino Rural demo (rutas rurales)'},signal:controller.signal});
+    const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Enjambre Rural demo (rutas rurales)'},signal:controller.signal});
     if(!response.ok){
       console.warn('Servicio vial',operation,'HTTP',response.status);
       throw Error('El proveedor vial no pudo verificar el recorrido.');
