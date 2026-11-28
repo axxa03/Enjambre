@@ -10,5 +10,10 @@ Antes de subir, sincronizar el historial remoto y ejecutar los scripts
 No publicar secretos, datos locales, dependencias ni archivos generados.
 No sobrescribir aportes remotos ni mover tags de versiones ya publicadas.
 
+Mantener en el README raíz las instrucciones para descargar y ejecutar la
+aplicación localmente. Antes de cada publicación, verificar el arranque con una
+copia limpia de los archivos que se van a publicar. Documentar los requisitos,
+los comandos y qué funciones requieren credenciales o servicios externos.
+
 Agregar comentarios breves de alto valor para lógica no obvia, supuestos,
 heurísticas e integraciones; documentar las decisiones generales en el README.
