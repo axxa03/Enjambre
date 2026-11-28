@@ -232,6 +232,8 @@ try{
   }
   await publish(driver,'Ofrecer viaje','Viajante QA',[[-32,-61],[-32.1,-61]]);
   await driver.locator('#trip-map > summary').click();
+  await driver.locator('#my-activity').getByRole('button',{name:/^Viaje/}).first().click();
+  assert.equal(await driver.evaluate(()=>document.activeElement?.matches('article[data-operation]')),true);
   await driver.locator('#trip-map').getByText('Retiros y entregas',{exact:true}).waitFor();
   const trips=driver.locator('#trip-map').getByLabel('Viajes',{exact:true});
   await trips.uncheck();

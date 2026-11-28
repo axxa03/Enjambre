@@ -71,7 +71,7 @@ try {
 .steps li:last-child{padding-bottom:0}
 .steps li:first-child{border-top:2px solid var(--brand-yellow)}
 .steps p{margin-top:4px;color:var(--text-secondary)}
-#road-activity:not([hidden]){margin-bottom:14px}
+#road-activity:not([hidden]),#my-activity:not([hidden]){margin-bottom:14px}
 .activity-map{height:clamp(230px,42vh,410px);border-radius:12px;margin-block:12px}
 #armstrong-activity ol{padding-inline-start:24px}
 #armstrong-activity li p{margin-block:4px 14px}
@@ -193,6 +193,9 @@ visualSwitch.hidden = false;
 <p><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
 </div></section>
 <aside aria-label="Actividad y ayuda">
+<section id="my-activity" class="steps panel" aria-labelledby="my-activity-title" hidden>
+<h2 id="my-activity-title">Mis operaciones activas</h2><ol id="my-activity-items"></ol>
+</section>
 <section id="road-activity" class="steps panel" aria-labelledby="road-activity-title" hidden>
 <h2 id="road-activity-title">Actividad de caminos</h2><ol id="road-activity-items"></ol>
 </section>

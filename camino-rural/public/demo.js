@@ -471,6 +471,26 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     for(const own of data.mine)renderNotice(own,data.matches.filter(match=>match.mine===own.id),inChat(own,chatFilter));
     const tripMap=el('trip-map');
     const ownActive=data.mine.filter(own=>own.ends>Date.now()&&!['cancelado','finalizado'].includes(own.phase));
+    const activity=el('my-activity-items');
+    activity.replaceChildren();
+    for(const own of ownActive){
+      const entry=document.createElement('li'),button=document.createElement('button');
+      button.type='button';
+      const kind=own.kind==='oferta'?'Viaje':'Pedido';
+      button.textContent=kind+' · '+own.origin+' → '+own.destination+' · '+own.displayState;
+      // Una ficha puede moverse al chat tras encontrar una coincidencia.
+      // Buscala al activar el acceso para enfocar la ubicación actual.
+      button.onclick=()=>{
+        const row=noticeRows.get(own.id);
+        if(!row)return;
+        row.tabIndex=-1;
+        row.focus({preventScroll:true});
+        row.scrollIntoView({block:'center'});
+      };
+      entry.append(button);
+      activity.append(entry);
+    }
+    el('my-activity').hidden=!activity.childElementCount;
     tripMap.hidden=!window.L||!ownActive.some(own=>own.kind==='oferta'&&own.geometry?.length>1);
     // Las alertas de texto siguen disponibles si el navegador no carga Leaflet.
     void showRoadActivity(revision,ownActive,tripMap).catch(()=>{});

@@ -18,6 +18,10 @@ El modelo puede pedir una revisión o una búsqueda con datos estructurados. El 
 
 Desde esta carpeta, con Node 22 o posterior, ejecutá `node scripts/demo-local.mjs` y abrí http://127.0.0.1:4187. No hace falta instalar paquetes. Para chat y voz locales, la configuración predeterminada usa el secreto GROQ_API_KEY. En Sites se configura como secreto de ejecución.
  
+### Futura protección del traslado
+
+Una integración futura se asociaría al identificador de la reserva en `bookings.mjs`, una vez que ambas partes confirmen el traslado. La reserva conserva sus propios estados y el importe acordado. Las condiciones y los consentimientos de una posible cobertura tendrían su propio registro y requerirían aprobación antes de generar un cargo. Enjambre todavía no ofrece coberturas de transporte.
+
 ### Alertas comunitarias
 
 `/caminos` sirve el asistente de reportes, mapa, historial y bandeja, con acceso independiente de logística. El asistente de caminos interpreta texto con reglas de clasificación y solicita los datos faltantes. Puede recuperar varios datos en una misma respuesta y acepta «Confirmo la publicación» cuando la ficha ya está visible. `node scripts/test-community-chat.mjs` ejercita 20 conversaciones contra el Worker y SQLite. El usuario revisa gravedad y geometría antes de publicar. El audio se transcribe con el proveedor de voz existente. El navegador reencodifica las fotos para descartar metadatos y reducir tamaño.
