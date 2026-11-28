@@ -5,6 +5,8 @@ import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
 import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
 import {NoFeasibleRoute} from './planner.mjs';
+// Las sugerencias admiten desvíos más amplios que el corredor tarifario de 2 km.
+const discoveryRadiusKm=5;
 // Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
 function town(value){
   return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').replace(/^amstromg$/,'armstrong');
@@ -64,7 +66,7 @@ async function draftOffers(request,env,owner){
     if(!trip.vehicle)continue;
     const same=trip.origin===origin&&trip.destination===destination;
     const reverse=trip.returnToStart&&trip.origin===destination&&trip.destination===origin;
-    if(!same&&!reverse&&orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,policy.corridorKm)===null)continue;
+    if(!same&&!reverse&&orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,discoveryRadiusKm)===null)continue;
     try{offers.push(await previewTripQuote(env.DB,env,trip,order,policy));}
     catch(error){if(!(error instanceof NoFeasibleRoute)&&!(error instanceof IncompatibleOffer))unverified++;}
   }
@@ -191,7 +193,7 @@ export async function notices(request,env,previewOnly=false){
     AND NOT EXISTS(SELECT 1 FROM bookings WHERE shipment=CASE WHEN a.kind='pedido' THEN a.id ELSE b.id END
       AND trip=CASE WHEN a.kind='oferta' THEN a.id ELSE b.id END AND state='rechazado' AND event<>'Asignado a otro viajante')
     AND a.owner=? ORDER BY b.starts`).bind(now,now,owner).all();
-  const policy=await currentPolicy(env.DB),radius=policy.corridorKm;
+  const policy=await currentPolicy(env.DB),radius=discoveryRadiusKm;
   const official=new Map(policy.jurisdictions.map(label=>[town(label),label]));
   function jurisdiction(label){
     if(!label)return null;

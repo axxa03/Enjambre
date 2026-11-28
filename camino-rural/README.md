@@ -99,3 +99,5 @@ La cotización conserva la distancia y geometría del viaje personal cuando est�
 El plazo empieza al crear la propuesta. El vecino puede solicitar un turno mayor y el viajante aceptarlo al responder. SQLite/D1 aplica un índice único de asignación por pedido y cierra las propuestas competidoras dentro de la transacción que confirma al ganador.
 
 La propuesta de reprogramación conserva los horarios que el viajante mostró al vecino. Si la alternativa cambia antes de aceptar, el pedido original sigue en incidencia y el viajante debe volver a proponer el cambio. Si el vecino solicita un turno mayor, la nueva solicitud conserva ese pedido de plazo hasta que el viajante lo acepte. Una edición de horarios invalida las cotizaciones todavía sin seleccionar. Las solicitudes con precio acordado vuelven a validar capacidad y tiempos viales al confirmar.
+
+Las coincidencias y las ofertas preliminares admiten retiros y entregas hasta 5 km de la ruta base. La cotización conserva el umbral tarifario de 2 km para el retiro.
