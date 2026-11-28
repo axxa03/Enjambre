@@ -32,13 +32,18 @@ try{
   assert.match(rules,/entregar y retomar el recorrido cuesta x3/);
   assert.match(rules,/urgencia de la demo es Normal/);
   assert.doesNotMatch(rules,/siguen pendientes/);
-  const preview=await run([completion('{}')],'/api/preview');
+  const preview=await run([completion('{"missing":"¿Cuánto pesa?"}')],'/api/preview');
   assert.equal(preview.data.reasoning_effort,'low');
   assert.deepEqual(preview.calls[0].response_format,{type:'json_object'});
   const recovered=await run([completion('Ficha truncada','length'),completion('{"missing":"¿Cuánto pesa?"}')],'/api/preview');
   assert.equal(recovered.data.model,fallback);
   assert.equal(recovered.calls[1].include_reasoning,false);
   assert.equal(recovered.calls[1].reasoning_format,undefined);
+  const order={kind:'pedido',origin:'Armstrong',destination:'Los Aromos',start:'2099-01-01T14:00',end:'2099-01-01T18:00',detail:'Dos bolsas',kg:40,quantity:2,lengthM:0.55,widthM:0.35,heightM:0.15};
+  const validOrder={...order,cargo:{safety:'ordinaria',category:'alimentos',needs:[]}};
+  const corrected=await run([completion(JSON.stringify(order)),completion(JSON.stringify(validOrder))],'/api/preview');
+  assert.equal(corrected.data.model,fallback);
+  assert.deepEqual(JSON.parse(corrected.data.text),validOrder);
   const malformed=await run([completion('Viene en una caja'),completion('[]')],'/api/preview');
   assert.equal(malformed.status,502);
   const extraction=preview.calls[0].messages[0].content;
@@ -59,7 +64,7 @@ try{
   assert.equal(result.status,502);assert.equal(result.calls.length,2);
   assert.equal(result.data.model,undefined);
   for(const status of [401,403,429]){
-    result=await run([new Response('',{status}),completion('{"kind":"pedido"}')],'/api/preview','backup-test');
+    result=await run([new Response('',{status}),completion('{"missing":"¿Cuánto pesa?"}')],'/api/preview','backup-test');
     assert.equal(result.status,200);
     assert.deepEqual(result.calls.map(call=>[call.model,call.authorization]),[
       [primary,'Bearer test'],[primary,'Bearer backup-test'],
