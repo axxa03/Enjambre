@@ -48,8 +48,13 @@ export async function recordedChat(request,env,path){
     let action;
     try{action=JSON.parse(data.text.replace(/^\s*```(?:json)?\s*|```\s*$/g,''));}catch{/* El diálogo normal también admite texto libre. */}
     if(action?.action){
-      try{data={...data,...await chatAction(request,env,action)};}
+      try{const result=await chatAction(request,env,action); if(result)data={...data,...result}; else data.text='Podés pedirme que revise el aviso o busque coincidencias.';}
       catch{data={...data,text:'No pude consultar las coincidencias ahora. Podés pedirme que vuelva a buscar.'};}
+    }else{
+      // Los modelos a veces adjuntan la extracción a una pregunta. Guardar sólo
+      // el diálogo evita que el bloque aparezca también al recargar el historial.
+      data.text=(action&&typeof action==='object'?'':data.text.replace(/```(?:json\b|(?=\s*[{\[]))[\s\S]*?(?:```|$)/gi,'')).trim()
+        || 'No pude preparar el siguiente paso. Podés pedirme que revise lo que ya me contaste.';
     }
   }
   // Capture failures too: a provider outage and a poor answer need different fixes.

@@ -42,3 +42,9 @@ assert.equal(db.prepare('SELECT count(*) AS n FROM notices').get().n,3);
 assert.equal((await (await request('history',owner)).json()).messages.at(-1).content,search.text);
 globalThis.fetch=async()=>Response.json({choices:[{message:{content:'{"action":"review"}'}}]});
 assert.equal((await (await request('chat',owner,[{role:'user',content:'Quiero revisar mi pedido'}])).json()).action,'review');
+
+// Reproduce the GPT-OSS response shape observed with the Los Aromos request.
+globalThis.fetch=async()=>Response.json({choices:[{message:{content:'¿Cuánto pesan las dos bolsas?\n\n```json\n{"product":"alimento balanceado"}\n```'}}]});
+const bags=await (await request('chat',owner,[{role:'user',content:'Traeme dos bolsas de alimento desde Armstrong a Los Aromos'}])).json();
+assert.equal(bags.text,'¿Cuánto pesan las dos bolsas?');
+assert.equal((await (await request('history',owner)).json()).messages.at(-1).content,bags.text);
