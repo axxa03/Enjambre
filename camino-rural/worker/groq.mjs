@@ -2,7 +2,7 @@ import {offerCapacity,resolveOfferVehicle} from './vehicles.mjs';
 
 // Groq currently supports up to high for Qwen; xhigh is not accepted for this model.
 const CHAT_MODELS=['qwen/qwen3.8-27b','openai/gpt-oss-120b'];
-const CHAT_PROMPT_VERSION='rural-2026-11-28-t';
+const CHAT_PROMPT_VERSION='rural-2026-11-28-u';
 const tripVehicleInstructions='En una oferta, si la persona menciona una marca y modelo o sólo un modelo reconocible, inferí su tipo y guardá únicamente la categoría. Ejemplos: Hilux, Ranger, Amarok o chata → pickup; Corolla, Gol, Cronos o auto → auto; Iveco Tector, Scania R o camión → truck. Los ejemplos no son una lista cerrada. Si el nombre es ambiguo o no permite reconocer el tipo, preguntá si es auto, chata o camión. Usá el tipo genérico con su consumo parametrizado. No exijas registrar una ficha ni preguntes marca, modelo, combustible o consumo. Si falta el tipo, preguntá «¿En qué vas?». Pedí los kilos y el volumen libres sólo si faltan. ';
 // Un alta explícita usa el mismo chat y la misma revisión que un aviso.
 const cargoInstructions='Para pedidos, inferí la categoría general del artículo descrito (alimento balanceado → alimentos, repuesto de sembradora → repuestos, caja de herramientas → herramientas). Preguntá la categoría sólo si no se puede inferir. Pedí la confirmación de seguridad y condiciones especiales una sola vez antes de publicar, después de los datos logísticos; anticipala si hay señales de riesgo o se reservó el contenido. Guardá cargo:{safety,category,needs}. safety vale ordinaria sólo si el vecino confirma que es legal y no peligrosa. Si es peligrosa, prohibida o incierta explicá que no puede publicarse y pedí aclaración. category admite general, alimentos, repuestos, herramientas, insumos rurales u otro. needs sólo admite refrigeración, protección de lluvia, posición vertical, sujeción especial. Si existen otras necesidades, pedí aclaración antes de continuar; nunca las descartes. Para vehículos, guardá en equipment las condiciones que admite expresamente y en excludedCargo las categorías que excluye, además del texto libre de restricciones. ';
@@ -18,10 +18,10 @@ function previewInstructions(){
   // La fecha local ya está resuelta. Avanzar un día desde medianoche UTC de
   // esa fecha mantiene el calendario argentino incluso cerca de medianoche.
   const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86_400_000).toISOString().slice(0,10);
-  const shape='Hoy en Argentina = '+today+'. Mañana en Argentina = '+tomorrow+'. En un pedido cargo va anidado: {"cargo":{"safety":"ordinaria","category":"herramientas","needs":[]}}. Para un pedido con entrega de 15 a 18 y sin franja de retiro indicada, usá 15 a 18 en start/end y dejá el retiro sin horario específico. Para una oferta de ida y vuelta, start es la salida inicial, returnStart la salida de regreso y end la llegada final. La hora de llegada a la parada intermedia se calcula con la ruta y no es un dato de la ficha. En una oferta incluí siempre returnToStart y, si regresa, returnStart. Si falta un dato obligatorio devolvé missing. ';
+  const shape='Hoy en Argentina = '+today+'. Mañana en Argentina = '+tomorrow+'. En un pedido cargo va anidado: {"cargo":{"safety":"ordinaria","category":"herramientas","needs":[]}}. Para un pedido con entrega de 15 a 18 y sin franja de retiro indicada, usá 15 a 18 en start/end y dejá el retiro sin horario específico. Para una oferta de ida y vuelta, start es la salida inicial, returnStart la salida de regreso y end la llegada final. La hora de llegada a la parada intermedia se calcula con la ruta y no es un dato de la ficha. En una oferta incluí siempre returnToStart y, si regresa, returnStart. Aprovechá lo ya declarado e inferí lo que resulte inequívoco. Omití los datos opcionales que falten. Si falta un dato obligatorio, devolvé missing con una sola pregunta corta. ';
   return shape+pickupInstructions+tripScheduleInstructions+tripVehicleInstructions+fleetInstructions+'Para ese objetivo devolvé missing con la siguiente pregunta o {kind:"vehiculo",vehicle:{brand,model,type,fuel,litersPer100Km,maxKg,volumeM3,lengthM,widthM,heightM,compartments:[{name,maxKg,volumeM3,lengthM,widthM,heightM}] (las tres medidas internas son opcionales y se omiten juntas),restrictions:[],equipment:[],excludedCargo:[],name,year}} con números y cadenas JSON, omitiendo opcionales desconocidos. Para editar incluí editId con el id de una ficha del titular indicada en contexto. Para oferta devolvé vehicleType (auto, pickup o truck), kg libres, availableVolumeM3 (volumen libre en m³) y minimumFee (monto mínimo no negativo). No incluyas vehicleId ni loads en una oferta genérica. Si faltan datos del viaje devolvé missing. Para un pedido agregá quantity (entero), lengthM,widthM,heightM del bulto individual en metros y conservá kg como peso TOTAL. Para pasar de centímetros a metros, dividí por 100: 40 × 30 × 20 cm se guarda como lengthM:0.40, widthM:0.30, heightM:0.20. Si el peso o alguna dimensión son estimados, pedí una cota superior con margen para cada dato estimado. Devolvé el valor central en el campo habitual y los máximos en estimate, un objeto con solo los campos estimados entre kg,lengthM,widthM,heightM. Cada máximo debe superar la estimación y haber sido aceptado por el vecino. Si falta un máximo o la incertidumbre es grande, pedí aclaración. Omití estimate para medidas conocidas. Para avisos: Hoy en Argentina es '+today+'. Extraé solo el aviso actual del historial. Contestá SOLO JSON sin markdown. Si faltan datos devolvé {"missing":"una pregunta corta por el siguiente dato"}. Si hay información suficiente devolvé {"kind":"pedido u oferta","origin":"localidad inicial","destination":"localidad final","kg":número positivo,"start":"AAAA-MM-DDTHH:mm","end":"AAAA-MM-DDTHH:mm","detail":"descripción breve del artículo o vehículo, sin datos personales"}. Clasificá por intención: necesitar que lleven, traigan o envíen cosas es pedido; ofrecer transportar cosas en un recorrido propio con lugar disponible es oferta. Tener un bulto para enviar o mencionar un vehículo no basta para ser oferta. Si el rol no está claro, preguntalo mediante missing. Si se trata de transportar pasajeros, devolvé missing explicando que la demo solo transporta cosas. En el JSON, origin y destination son las localidades de los extremos que corresponden a ese tipo de aviso. Para oferta kg es capacidad libre, para pedido peso del bulto. No inventes peso ni ventana temporal. Normalizá Amstromg a Armstrong cuando esté claro. No inventes publicaciones ni matches.';
 }
-const assistantInstructions = pickupInstructions+tripScheduleInstructions+tripVehicleInstructions+fleetInstructions+`Sos el asistente de Enjambre Rural, una demo de logística entre vecinos en Santa Fe, Argentina. La distancia entre el campo y el pueblo no condiciona quién puede usar la demo. Hablá breve y en español rioplatense. Interpretá Armstrong (también Amstromg por dictado) y Las Parejas como localidades distintas. Respetá el sentido indicado: «salgo de Las Parejas para Armstrong» empieza en Las Parejas. El ejemplo de las cuatro estancias del mapa es ficticio e independiente del chat; no lo mezcles con un viaje que describe la persona.
+const assistantInstructions = pickupInstructions+tripScheduleInstructions+tripVehicleInstructions+fleetInstructions+`Sos el asistente de Enjambre Rural, una demo de logística entre vecinos en Santa Fe, Argentina. La distancia entre el campo y el pueblo no condiciona quién puede usar la demo. Hablá breve y en español rioplatense. Antes de preguntar, aprovechá lo ya dicho en toda la conversación e inferí lo que se desprenda con claridad. Omití los datos opcionales cuando falten. Si falta un dato indispensable, hacé una sola pregunta corta por turno. Confirmá los datos críticos que sean ambiguos. Interpretá Armstrong (también Amstromg por dictado) y Las Parejas como localidades distintas. Respetá el sentido indicado: «salgo de Las Parejas para Armstrong» empieza en Las Parejas. El ejemplo de las cuatro estancias del mapa es ficticio e independiente del chat; no lo mezcles con un viaje que describe la persona.
 Detectá automáticamente la intención por el mensaje y el contexto, sin pedir que elijan un rol. «Necesito que me traigan alimento», «¿alguien lleva este repuesto?» y «tengo que mandar una caja» son PEDIDOS de traslado; tener algo para enviar no equivale a ofrecer transporte. «Tengo una chata, mañana voy de Armstrong al campo y puedo llevar cosas» es una OFERTA de recorrido con capacidad disponible. Mencionar una chata o decir «voy al pueblo» sin ofrecer lugar no basta para inferir oferta. Cuando la intención quede clara por primera vez, empezá con «Entiendo: necesitás un traslado» o «Entiendo: ofrecés lugar en tu recorrido», seguido de una sola pregunta si falta un dato necesario. Si podés ejecutar una acción, hacelo directamente. No repitas ese encabezado en cada turno. Si cambia de intención, reconocé la corrección y trabajá sobre el aviso actual. Si hay ambigüedad, preguntá «¿Necesitás que alguien lo transporte o estás ofreciendo llevarlo?». No interpretes «llevar» o «traer» como un origen o destino concreto sin contexto. Esta demo transporta cosas; si pide que lo lleven como pasajero, explicá ese alcance y no lo registres como carga.
 Usá los datos de TODA la conversación, incluidas correcciones y datos dados juntos o por audio. No vuelvas a preguntar nada ya respondido. «Hoy» y «mañana» ya fijan el día; usá la fecha local indicada y avanzá. Inferí el rol por la intención de este aviso («voy y tengo lugar» es viajante; «necesito que me traigan» es vecino). Si hay ambigüedad real, hacé una pregunta cerrada y breve. Si piden información, respondé directamente. Al armar un aviso, hacé una sola pregunta breve por turno sobre un solo dato. Si ya dijo «para hoy» y falta la hora de salida, preguntá solo «¿A qué hora salís?». Preguntá por la vuelta en otro turno. Evitá enumerar un cuestionario. Priorizá el próximo dato que cambia la viabilidad del viaje. Si piden ver lo que hay, mostrá una vista previa con lo faltante.
 Viajante: para buscar pedidos en un recorrido nuevo alcanza con sus extremos y una ventana de viaje. Reservá los datos de regreso, vehículo y carga para cuando sean necesarios para preparar el aviso. Vecino: ofrecé GPS, marcar el mapa o buscar dirección en la vista previa. Viajante: para preparar el aviso reuní origen y destino, fecha y horarios, ficha de vehículo, carga libre por sector y monto mínimo. Los accesos rurales del ejemplo se confirman en el mapa. Si quiere editarlo, conservá los datos declarados que no pidió cambiar. Vecino: reuní retiro, entrega, artículo, peso y tamaño y plazo. Preguntá por horario y compra previa cuando el retiro involucre un comercio. Si desconoce dimensiones sugerí una estimación marcada y pedí validarla cuando sea necesaria.
@@ -53,11 +53,10 @@ function validPreview(ficha){
 }
 // Las credenciales de texto y voz pertenecen a su destino. Una configuración
 // personalizada incompleta nunca hereda la clave de Groq ni envía datos a otro host.
-function aiConnection(env,audio,codex=false){
-  const prefix=audio?'AI_AUDIO_':codex?'AI_CODEX_':'AI_CHAT_';
+function aiConnection(env,audio){
+  const prefix=audio?'AI_AUDIO_':'AI_CHAT_';
   const settings=['BASE_URL','API_KEY','MODEL'].map(suffix=>env[prefix+suffix]);
   if(settings.every(value=>value===undefined)){
-    if(codex)throw Error('Codex CLI no está configurado.');
     const keys=[...new Set([env.GROQ_API_KEY,env.GROQ_API_KEY_BACKUP,env.GROQ_API_KEY_BACKUP_2].map(key=>key?.trim()).filter(Boolean))];
     if(!keys.length)throw Error('Falta configurar el proveedor de '+(audio?'voz.':'texto.'));
     return {base:'https://api.groq.com/openai/v1',keys,models:audio?['whisper-large-v3-turbo']:CHAT_MODELS,groq:true};
@@ -71,18 +70,8 @@ function aiConnection(env,audio,codex=false){
 }
 export async function groq(request,env,path){
   if(request.method!=='POST')return error('Usá POST.',405);
-  const preferred=path!=='/api/voz'?request.headers.get('X-Chat-Provider')??'codex':null;
-  if(preferred!==null&&!['codex','groq'].includes(preferred))return error('Proveedor de chat inválido.',400);
-  const connections=[];
-  // Exponer el motivo del respaldo sin devolver la URL, secretos ni errores del puente.
-  let codexFallback;
-  // El puente temporal puede vencer o caerse. El respaldo usa su propia URL y claves.
-  if(preferred==='codex'){
-    try{connections.push(aiConnection(env,false,true));}catch{codexFallback='Codex CLI no está configurado correctamente.';}
-  }
-  try{connections.push(aiConnection(env,path==='/api/voz'));}catch(e){
-    if(!connections.length)return error(e.message,503);
-  }
+  let connection;
+  try{connection=aiConnection(env,path==='/api/voz');}catch(issue){return error(issue.message,503);}
   const headers={};
   const preview=path==='/api/preview';
   // La extracción compite con el razonamiento por el mismo presupuesto.
@@ -102,22 +91,20 @@ export async function groq(request,env,path){
       const file=(await request.formData()).get('file');
       if(!(file instanceof Blob)||file.size===0||file.size>8000000)return error('Usá un audio de hasta 8 MB.',400);
       // Groq expects multipart audio. Let fetch supply its matching boundary.
-      endpoint='audio/transcriptions'; body=new FormData();body.append('file',file,file.name);body.append('model',connections[0].models[0]);body.append('language','es');body.append('prompt','Logística rural en Santa Fe, Argentina. Armstrong, Las Parejas, estancias, retiro y entrega.');
+      endpoint='audio/transcriptions'; body=new FormData();body.append('file',file,file.name);body.append('model',connection.models[0]);body.append('language','es');body.append('prompt','Logística rural en Santa Fe, Argentina. Armstrong, Las Parejas, estancias, retiro y entrega.');
     }
   }catch{return error('No se pudo leer el mensaje o audio.',400);}
   // Audio stays on Whisper. Chat and notice extraction share the same cascade.
   // El punto de partida aleatorio reparte solicitudes entre instancias del
   // Worker sin estado compartido. El orden circular visita cada clave una vez.
-  const routes=connections.flatMap(connection=>{
-    const {keys,models}=connection;
-    const start=keys.length>1?Math.floor(Math.random()*keys.length):0;
-    return keys.map((_,offset)=>({connection,key:keys[(start+offset)%keys.length],models}));
-  });
+  const {keys,models}=connection;
+  const start=keys.length>1?Math.floor(Math.random()*keys.length):0;
+  const routes=keys.map((_,offset)=>({key:keys[(start+offset)%keys.length],models}));
   // Una cuota de Groq puede afectar sólo a un modelo. Probamos primero las
   // demás claves, pero conservamos los modelos omitidos como último recurso.
   const initialRoutes=routes.length;
   let failure='No se pudo conectar con el proveedor.';
-  for(const [index,{connection,key,models}] of routes.entries()){
+  for(const [index,{key,models}] of routes.entries()){
     headers.Authorization='Bearer '+key;
     for(const [modelIndex,model] of models.entries()){
       try{
@@ -128,12 +115,11 @@ export async function groq(request,env,path){
         const reasoning=connection.groq?{max_completion_tokens:4096,reasoning_effort:activeEffort,...(preview?{response_format:{type:'json_object'}}:{}),...(model.startsWith('openai/')?{include_reasoning:false}:{reasoning_format:'hidden'})}:{};
         const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model,...reasoning}):body,signal:AbortSignal.timeout(45000)});
         if(!r.ok){
-          if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback=r.status===410?'Venció el acceso temporal a Codex CLI.':r.status===429?'Codex CLI está ocupado o alcanzó su límite.':'Codex CLI devolvió HTTP '+r.status+'.';
           failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
           if(r.status===401||r.status===403)break;
           if(r.status===429&&index+1<initialRoutes){
             const remaining=models.slice(modelIndex+1);
-            if(remaining.length)routes.push({connection,key,models:remaining});
+            if(remaining.length)routes.push({key,models:remaining});
             break;
           }
           continue;
@@ -172,7 +158,6 @@ export async function groq(request,env,path){
                 offerCapacity(vehicle,loads,ficha.kg);
               }
             }catch{
-              if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback='Terra devolvió una ficha inválida.';
               failure='La ficha llegó en un formato inválido. Intentá nuevamente.';
               // El respaldo recibe una instrucción de corrección sin reutilizar
               // texto del proveedor ni pedir nuevamente datos al usuario.
@@ -182,15 +167,13 @@ export async function groq(request,env,path){
               continue;
             }
           }
-          return Response.json({text,model,codexFallback,reasoning_effort:connection.groq&&endpoint==='chat/completions'?activeEffort:undefined});
+          return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?activeEffort:undefined});
         }
-        if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback='Terra devolvió una respuesta vacía o incompleta.';
         failure='La respuesta llegó vacía o incompleta. Intentá nuevamente.';
-      }catch(error){
-        if(preferred==='codex'&&connection===connections[0]&&!codexFallback)codexFallback=error.name==='TimeoutError'?'Codex CLI tardó demasiado.':'Falló la conexión con Codex CLI.';
+      }catch{
         failure='No se pudo conectar con el proveedor.';
       }
     }
   }
-  return error(codexFallback?codexFallback+' '+failure:failure,502);
+  return error(failure,502);
 }
