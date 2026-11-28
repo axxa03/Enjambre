@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administración de alertas · Enjambre Rural</title>
+<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/community.css">
+</head>
+<body>
+<header class="community-header"><a href="/caminos">Caminos y alertas</a><a href="/admin">Administración logística</a></header>
+<main class="community-shell community-admin">
+<h1>Administración de alertas</h1>
+<form id="access" class="community-row">
+<label>Credencial administrativa<input type="password" id="token" required autocomplete="current-password"></label>
+<label>Ámbito<select id="scope"><option value="real">Comunidad</option><option value="armstrong">Simulación de Armstrong</option></select></label>
+<label>Provincia<input id="province"></label><label>Localidad<input id="locality"></label>
+<button>Consultar</button>
+</form>
+<p id="admin-status" role="status"></p>
+<section class="community-panel" id="moderation" hidden>
+<h2>Reportes e historial</h2>
+<div class="community-row">
+<label>Categoría<select id="category"></select></label><label>Gravedad<select id="severity"></select></label>
+<label>Estado<select id="state"><option value="">Todos</option><option>Reportado</option><option>Corroborado por la comunidad</option><option>Actualizado</option><option>En revisión</option><option>Solucionado</option><option>Vencido</option><option>Oculto</option></select></label>
+</div>
+<p id="stats"></p><ul id="results" class="community-list"></ul><button id="more" hidden>Más resultados</button>
+<div id="selection"></div>
+</section>
+<section class="community-panel" id="settings" hidden>
+<h2>Categorías y plazos</h2>
+<p>Indicá las horas por categoría. Para fijar un plazo específico, agregá una clave como «camino|Camino cortado» en overrides.</p>
+<form id="policy-form"><label>Configuración JSON<textarea id="policy" spellcheck="false" required></textarea></label><button>Guardar configuración</button></form>
+</section>
+</main>
+<script type="module" src="/community-admin.js"></script>
+</body></html>

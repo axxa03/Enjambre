@@ -1,4 +1,5 @@
 [
+  {"version":"0.20.0","changes":["Agrega chat, mapa e historial de alertas comunitarias con geometrías y fotos.","Permite corroborar reportes, revisar contradicciones, administrar vigencias y recibir avisos de zonas y operaciones.","Agrega la simulación de Armstrong con datos aislados."]},
   {"version":"0.19.9","changes":["La revisión aclara cómo convertir las medidas de cada bulto de centímetros a metros."]},
   {"version":"0.19.8","changes":["La ficha acepta el retiro ordinario cuando Groq repite el origen como una parada sin detalles."]},
   {"version":"0.19.7","changes":["La revisión contrasta el espacio ofrecido con la ficha del vehículo y vuelve a consultar a Groq si confunde carga ocupada con capacidad libre."]},

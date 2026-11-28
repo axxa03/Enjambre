@@ -29,7 +29,14 @@ node scripts/demo-local.mjs
 Abrí [la demo local](http://127.0.0.1:4187) en el navegador. El comando construye
 la aplicación y arranca el servidor. Para la demo base no necesitás ejecutar
 `npm install` ni configurar una base de datos. Dejá la terminal abierta mientras
-la usás y presioná `Ctrl+C` para detenerla.
+la usás y presioná `Ctrl+C` para detenerla. Si el puerto 4187 está ocupado, configurá
+`CAMINO_DEMO_PORT` antes de arrancar y abrí la dirección que muestra la terminal.
+
+### Caminos y alertas comunitarias
+
+Abrí [Caminos y alertas](http://127.0.0.1:4187/caminos) desde el menú de Enjambre. El chat de caminos y la publicación por texto funcionan sin credenciales de Groq. Para recorrer el flujo con datos ficticios, elegí **Simulación de Armstrong**, cargá el ejemplo en el asistente y confirmá la ficha. Desde el detalle podés simular una corroboración, ver un viaje afectado en la bandeja y resolver el aviso.
+
+El [panel de alertas](http://127.0.0.1:4187/admin/caminos) requiere que el operador configure `LOGISTICS_ADMIN_TOKEN` en el entorno del servidor. El mapa usa Leaflet y OpenStreetMap. Buscar direcciones o verificar la geometría de rutas requiere acceso al proveedor externo. El audio requiere Groq.
 
 ### Probar el chat y el dictado
 

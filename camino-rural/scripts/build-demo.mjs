@@ -12,7 +12,7 @@ const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
-writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
+writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin','community-geometry','community'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/api/version')return Response.json({version:${JSON.stringify(version)}},{headers:{'Cache-Control':'no-store'}});
@@ -21,6 +21,12 @@ export default {async fetch(request,env){
  if(path==='/theme.css')return new Response(${JSON.stringify(read('public/theme.css'))},{headers:{'content-type':'text/css; charset=utf-8'}});
  if(path==='/changelog')return new Response(${JSON.stringify(changelog)},{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'}});
  if(path==='/admin')return new Response(${JSON.stringify(versioned('public/admin.html'))},{headers:{'content-type':'text/html; charset=utf-8'}});
+ if(path==='/caminos')return new Response(${JSON.stringify(read('public/community.html'))},{headers:{'content-type':'text/html; charset=utf-8'}});
+ if(path==='/admin/caminos')return new Response(${JSON.stringify(read('public/community-admin.html'))},{headers:{'content-type':'text/html; charset=utf-8'}});
+ if(path==='/community.css')return new Response(${JSON.stringify(read('public/community.css'))},{headers:{'content-type':'text/css; charset=utf-8'}});
+ if(path==='/community.js')return new Response(${JSON.stringify(read('public/community.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
+ if(path==='/community-admin.js')return new Response(${JSON.stringify(read('public/community-admin.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
+ if(path==='/api/community')return communityApi(request,env);
  if(path==='/api/admin')return adminApi(request,env);
  if(path==='/api/combinations')return combinationsApi(request,env);
  if(path==='/api/manage')return manageNotice(request,env);

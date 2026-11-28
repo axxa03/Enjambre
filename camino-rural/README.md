@@ -18,6 +18,14 @@ El modelo puede pedir una revisión o una búsqueda con datos estructurados. El 
 
 Desde esta carpeta, con Node 22 o posterior, ejecutá `node scripts/demo-local.mjs` y abrí http://127.0.0.1:4187. No hace falta instalar paquetes. Para chat y voz locales, la configuración predeterminada usa el secreto GROQ_API_KEY. En Sites se configura como secreto de ejecución.
  
+### Alertas comunitarias
+
+`/caminos` sirve el asistente de reportes, mapa, historial y bandeja, con acceso independiente de logística. El asistente de caminos interpreta texto con reglas de clasificación y solicita los datos faltantes. El usuario revisa gravedad y geometría antes de publicar. El audio se transcribe con el proveedor de voz existente. El navegador reencodifica las fotos para descartar metadatos y reducir tamaño.
+
+`worker/community.mjs` crea sus propias tablas en D1 o SQLite. Los reportes y testimonios se conservan como eventos con participantes seudónimos. La identidad de navegador actúa como credencial de posesión y no reemplaza una cuenta recuperable ni una verificación de personas. Moderación usa `LOGISTICS_ADMIN_TOKEN` y deja registro de cambios. La consulta calcula el estado vigente según el historial y los plazos configurados, sin requerir un cron. La simulación separa sus tablas lógicamente por ámbito y usa una geometría de viaje ficticia.
+
+La bandeja revisa zonas seguidas y operaciones vigentes del visitante con filtros espaciales antes de calcular distancias. Para viajes confirmados, usa el trazado vial disponible o solicita al proveedor el trazado entre las paradas del plan. Las coordenadas privadas de la operación quedan en el servidor. La bandeja se actualiza mientras está abierta. Las teselas, la geocodificación, la voz y los planes viales dependen de sus respectivos proveedores. El trazado vial sirve para detectar posibles cruces y no certifica desvíos seguros. El índice de rectángulos acota la búsqueda en SQLite/D1. Antes de un despliegue nacional, se debe medir la carga y evaluar un índice espacial especializado.
+
 El sistema de diseño claro vive en `public/theme.css`. La web, el panel administrativo, el changelog y las capas SVG de Leaflet comparten sus variables de color, radios y estados. Los estilos de distribución de cada pantalla viven junto a su HTML. El Worker sirve esa hoja e Inter desde el mismo origen en producción y en la demo local. Las licencias de Inter y de los iconos de Lucide están en `vendor/`.
 
 La interfaz de la muestra está en public/demo.html y public/demo.js. El mapa usa Leaflet, OpenStreetMap y el servidor de demostración de OSRM. Marcá salida, destino y paradas en orden. Comparar recorridos consulta la ruta directa y la ampliada, de manera secuencial. Los resultados se reutilizan durante la sesión. La geometría viene de caminos registrados y el tiempo excluye las detenciones.

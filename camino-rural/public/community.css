@@ -1,0 +1,30 @@
+.community-shell{max-width:1240px;margin:auto;padding:1.5rem clamp(1rem,3vw,2rem) 3rem;font:1rem/1.55 system-ui,sans-serif}
+.community-header{display:flex;justify-content:space-between;align-items:center;padding:.75rem clamp(1rem,4vw,3rem);border-bottom:1px solid var(--border,#d4dcd5)}
+.community-header a{display:flex;align-items:center;gap:.65rem;color:inherit;font-weight:650}
+.community-title,.community-row{display:flex;flex-wrap:wrap;align-items:end;gap:.55rem}
+.community-title{justify-content:space-between;margin-bottom:1rem}
+.community-title h1{font-size:clamp(2rem,4vw,3rem);line-height:1.1;margin:0}
+.community-title p,.community-panel h2{margin:.45rem 0 .65rem}
+.community-panel h2{font-size:1.4rem}
+.community-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:1rem;align-items:start}
+.community-panel{background:var(--card,#fff);border:1px solid var(--border,#d4dcd5);border-radius:.9rem;padding:1rem}
+.community-shell label{display:grid;gap:.2rem;font-size:.9rem;font-weight:600}
+.community-shell input,.community-shell select,.community-shell textarea,.community-shell button,.community-admin input,.community-admin select,.community-admin textarea,.community-admin button{font:inherit;color:inherit;background:var(--background,#fff);border:1px solid var(--border,#abb9ae);border-radius:.45rem;padding:.45rem .65rem;max-width:100%}
+.community-shell button,.community-admin button{cursor:pointer;font-weight:650}
+.community-shell form .community-row input{flex:1;min-width:9rem}
+.community-row label{min-width:0}
+.community-row label input{width:min(10rem,100%)}
+.community-tools{margin-top:.7rem}
+.community-tools input{width:min(12rem,100%)}
+.community-callout{border-left:4px solid #896321;padding:.6rem .8rem;background:var(--muted,#f1efe5)}
+#messages{max-height:23rem;overflow:auto;margin:.7rem 0}
+#messages p{margin:.35rem 0;padding:.5rem .65rem;background:var(--muted,#eff3ed);border-radius:.5rem;white-space:pre-line}
+#messages p[data-speaker=user]{margin-left:1rem;background:var(--accent,#dbeee1)}
+#map{min-height:22rem;margin:.7rem 0;background:var(--muted,#eef0eb);z-index:0}
+.community-list{padding:0;list-style:none}
+.community-list li{border-top:1px solid var(--border,#d4dcd5);padding:.45rem 0}
+.community-preview{max-width:min(100%,22rem);max-height:18rem;object-fit:contain;display:block;margin:.5rem 0}
+#review,#detail{margin-top:1rem}
+.community-admin textarea{display:block;width:100%;min-height:12rem}
+[hidden]{display:none!important}
+@media(max-width:840px){.community-grid{grid-template-columns:1fr}}

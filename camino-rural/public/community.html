@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caminos y alertas · Enjambre Rural</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/community.css">
+</head>
+<body>
+<header class="community-header"><a href="/"><img src="/enjambre-rural.png" width="38" height="38" alt="">Enjambre Rural</a><a href="/admin/caminos">Administración</a></header>
+<main class="community-shell">
+<div class="community-title"><div><h1>Caminos y alertas</h1><p>Consultá el estado de los caminos rurales o compartí lo que observaste.</p></div>
+<label>Ámbito <select id="scope"><option value="real">Comunidad</option><option value="armstrong">Simulación de Armstrong</option></select></label></div>
+<p id="simulation" class="community-callout" hidden>Simulación de Armstrong, Santa Fe. Los reportes y avisos de viaje son ficticios. <button id="example" type="button">Cargar ejemplo</button></p>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="community-grid">
+<section class="community-panel" aria-labelledby="chat-title">
+<h2 id="chat-title">Asistente de Enjambre</h2>
+<div class="community-row"><button id="report" type="button">Nuevo reporte</button><button id="consult" type="button">Consultar caminos</button></div>
+<div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
+<div id="choices" class="community-row"></div>
+<form id="chat"><label for="message">Mensaje</label><div class="community-row"><input id="message" maxlength="1000" placeholder="El camino hacia el campo se inundó…" required><button type="submit">Enviar</button></div></form>
+<div class="community-row community-tools">
+<label class="community-upload">Audio <input id="audio" type="file" accept="audio/*" capture></label>
+<label class="community-upload">Foto <input id="photo" type="file" accept="image/*"></label>
+<button id="gps" type="button">Usar ubicación GPS</button>
+</div>
+<div id="review" hidden></div>
+</section>
+<section class="community-panel" aria-labelledby="map-title">
+<h2 id="map-title">Mapa comunitario</h2>
+<div class="community-row"><label>Localidad<input id="locality" maxlength="100"></label><label>Provincia<input id="province" maxlength="100"></label><button id="filter" type="button">Buscar</button></div>
+<div class="community-row"><label>Capa <select id="layer"><option value="all">Todos los avisos</option><option value="closed">Caminos cortados</option><option value="caution">Caminos con dificultades</option><option value="infraestructura">Infraestructura</option><option value="clima">Clima</option><option value="circulacion">Circulación</option><option value="recent">Avisos recientes</option><option value="confirmed">Avisos corroborados</option><option value="history">Solucionados y vencidos</option></select></label></div>
+<div id="map" aria-label="Mapa para consultar y marcar avisos"></div>
+<div class="community-row"><label>Marcar <select id="shape"><option value="Point">Punto</option><option value="LineString">Tramo</option><option value="Polygon">Área</option></select></label><button id="pin" type="button">Marcar en mapa</button><button id="finish" type="button" hidden>Usar geometría</button><button id="follow" type="button">Seguir una zona</button><button id="follow-gps" type="button">Seguir cerca de mi GPS</button></div>
+<div id="map-help" aria-live="polite"></div>
+<form id="address-search" class="community-row"><label>Buscar dirección o paraje<input id="address-query" maxlength="200" required></label><button>Buscar en el mapa</button></form>
+<div id="address-results" class="community-row" aria-live="polite"></div>
+<ul id="alerts" class="community-list"></ul><button id="more" type="button" hidden>Más avisos</button>
+<div id="detail"></div>
+</section>
+<section class="community-panel" aria-labelledby="inbox-title">
+<h2 id="inbox-title">Bandeja de alertas</h2>
+<ul id="inbox" class="community-list"></ul><h3>Zonas que seguís</h3><ul id="follows" class="community-list"></ul>
+</section>
+</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="/community.js"></script>
+</body></html>
