@@ -7,14 +7,22 @@ import assert from 'node:assert/strict';
 const elements={};
 const makeElement=()=>({value:'',dataset:{},children:[],append(child){this.children.push(child);},replaceChildren(){this.children=[];},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
 const element=id=>elements[id]??=makeElement();
-let resolveChat, calls=0;
+let resolveChat, calls=0, profileHeader, previewHeader;
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
   sessionStorage:{getItem:()=>null,setItem(){}},localStorage:{getItem:()=>null,setItem(){}},
   crypto,window:{},setInterval(){},
   document:{getElementById:element,createElement:makeElement,addEventListener(){}},
-  fetch:async url=>{
+  fetch:async (url,options)=>{
     if(url==='/api/history')return {ok:true,json:async()=>({messages:[]})};
     if(url==='/api/notices')return {ok:true,json:async()=>({mine:[],matches:[]})};
+    if(url==='/api/vehicles'){
+      profileHeader=options.headers['X-Notebook'];
+      return {ok:true,json:async()=>({vehicles:[]})};
+    }
+    if(url==='/api/preview'){
+      previewHeader=new Headers(options.headers).get('X-Notebook');
+      return {ok:true,json:async()=>({text:'{"missing":"Falta el horario de regreso."}'})};
+    }
     calls++;
     return new Promise(resolve=>{resolveChat=resolve;});
   }
@@ -39,6 +47,11 @@ assert.match(element('messages').textContent,/necesitás un traslado/);
 assert.match(element('messages').textContent,/GPT-OSS 120B/,'La etiqueta identifica el fallback real');
 element('draft').value='   ';
 press({});assert.equal(calls,1);
+element('draft').value='Ofrezco un viaje en la Hilux que está en mi perfil';
+await element('preview').onclick();
+// La revisión valida la capacidad contra el vehículo del mismo perfil.
+assert.ok(profileHeader,'Se consultó el perfil al preparar la revisión');
+assert.equal(previewHeader,profileHeader,'La revisión debe enviar el mismo perfil que la consulta de vehículos');
 const html=readFileSync('public/demo.html','utf8');
 assert.ok(html.indexOf('id="chat-title"')<html.indexOf('id="map"'));
 console.log('Enter, composición, Shift+Enter, bloqueo de duplicados, borrador y orden chat/mapa verificados.');

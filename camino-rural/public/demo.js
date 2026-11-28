@@ -517,7 +517,8 @@ async function reviewNotice(messages){
   el('preview').disabled=true;
   setNotice('summary','Preparando vista previa…','loading');
   try{
-    const raw=await ask('preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
+    // El servidor valida la capacidad con la ficha del vehículo de este perfil.
+    const raw=await ask('preview',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
     const data=JSON.parse(raw.replace(/^\s*```(?:json)?|```\s*$/g,''));
     if(data.missing){setNotice('summary',data.missing,'warning');return;}
     pending={...data,id:crypto.randomUUID()};
