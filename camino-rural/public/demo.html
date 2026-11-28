@@ -18,107 +18,104 @@ try {
 <title>Enjambre Rural · Viajes y pedidos</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/theme.css">
-<style>
-.site-header{background:var(--surface);border-bottom:1px solid var(--border-subtle)}
-.site-nav,.workspace,.visual-switch{width:min(75rem,100% - 2 * var(--gutter));margin-inline:auto}
-.visual-switch{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding-block:8px}
-.visual-switch button[aria-pressed=true]{background:var(--brand-green-soft);color:var(--brand-green-pressed);border-color:var(--brand-green)}
-.site-nav{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:8px}
-.brand-group{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px}
-.brand-logo{grid-row:span 2;display:block;width:42px;height:42px}
-.brand{font-weight:650;color:var(--brand-green-hover);text-decoration:none}
-.brand-version{white-space:nowrap;font-size:.75rem;color:var(--text-secondary)}
-.brand-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
-.changes{font-size:.8125rem}
-.concept-link{display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-small);font-size:.8125rem;font-weight:600;text-decoration:none}
-.concept-link:hover{background:var(--surface-hover);border-color:var(--brand-green)}
-.nav-links{display:flex;flex-wrap:wrap;gap:4px}
-.nav-link{display:flex;align-items:center;gap:7px;min-height:42px;padding:6px 11px;border-radius:var(--radius-control);color:var(--text-secondary);text-decoration:none;font-size:.875rem;font-weight:600}
-.nav-link:hover{background:var(--surface-hover)}
-.nav-link[aria-current=location]{background:var(--brand-green-soft);color:var(--brand-green-pressed)}
-.nav-link[aria-current=location] .icon{color:var(--brand-green)}
-.workspace{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(14rem,1fr);align-items:start;gap:20px;padding-block:24px 56px}
-.workspace > section{scroll-margin-top:16px}
-.workspace > #mapa{grid-column:1/-1}
-.chat{padding:0}
-.chat-head,.chat-body{padding:var(--panel-padding)}
-.chat-head{border-bottom:1px solid var(--border-subtle)}
-.chat-head p,.panel > h2 + p{color:var(--text-secondary)}
-#messages{max-height:48vh;overflow:auto}
-#messages:not(:empty){margin-bottom:16px;padding:4px}
-.chat-message{white-space:pre-wrap;background:var(--bg-secondary);padding:10px 14px;border-radius:var(--radius-control);margin:0 auto 8px 0;width:fit-content;max-width:94%}
-.chat-user{background:var(--brand-green-soft);margin-left:auto;margin-right:0}
-.chat-model{display:block;margin-top:4px}
-#draft{min-height:100px;margin-top:6px}
-.compose-actions{justify-content:flex-end;margin-block:10px 6px}
-.chat-body > p:last-child{margin-top:12px}
-.review{margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle)}
-.review > fieldset{margin-block:12px}
-.review > button{margin:0 4px 4px 0}
-.notice:not(:empty){margin-block:10px}
-#locations .bar{align-items:end}
-#locations .bar > label{display:grid;gap:5px}
-#locations .bar > label{flex:1 1 15rem}
-#locations .bar > small{flex-basis:100%}
-#locations > label:not([hidden]){display:block;margin-block:8px}
-#locations :is(#point-home,#return-start){margin:4px}
-#address-options > button,#additional-pickups button{margin:4px}
-#draft-offers{margin-block:10px}
-#draft-offers ul{padding-inline-start:1.2rem}
-#draft-offers li + li{margin-top:6px}
-.steps ol{list-style:none;padding:0;margin:12px 0 0}
-.steps li{padding:12px 0;border-top:1px solid var(--border-subtle)}
-.steps li:last-child{padding-bottom:0}
-.steps li:first-child{border-top:2px solid var(--brand-yellow)}
-.steps p{margin-top:4px;color:var(--text-secondary)}
-#road-activity:not([hidden]),#my-activity:not([hidden]){margin-bottom:14px}
-.activity-map{height:clamp(230px,42vh,410px);border-radius:12px;margin-block:12px}
-#armstrong-activity ol{padding-inline-start:24px}
-#armstrong-activity li p{margin-block:4px 14px}
-.activity-indicators{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:8px;margin-block:12px}
-.activity-indicators div{border:1px solid currentColor;border-radius:12px;padding:10px 12px}
-.activity-indicators dd{font-size:1.4rem;font-weight:700;margin:4px 0 0}
-@media(min-width:850px){
-  .activity-details:has(.activity-map:not([hidden])){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
-  .activity-details:has(.activity-map:not([hidden])) ol{max-height:clamp(230px,42vh,410px);overflow:auto}
-}
-/* Los mapas conservan su propio contexto de apilado para los controles de Leaflet. */
-:is(#map,#notice-map,.inline-map){border-radius:var(--radius-card);background:var(--bg-secondary);isolation:isolate}
-#map{height:clamp(300px,50vh,520px)}
-#notice-map{height:280px;margin-block:10px}
-#demo-orders{margin-block:8px;padding-inline-start:24px}
-#demo-orders li + li{margin-top:6px}
-.map-legend,.map-legend > span{display:inline-flex;gap:6px;align-items:center}
-.map-legend{gap:6px 14px;flex-wrap:wrap}
-.map-legend > span::before{content:"";width:18px;border-top:3px solid var(--chart-1)}
-.map-legend > span:first-child::before{border-top:3px dashed var(--chart-5)}
-#list:not(:empty),#operations:not(:empty){margin-top:14px}
-#operations > section,.notice-row{margin:0;padding:14px 0;border-top:1px solid var(--border-subtle)}
-#operations > h2{margin-bottom:10px}
-.record-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.notice-row > p{margin-top:6px;color:var(--text-secondary)}
-.match-row{padding:10px 0 10px 12px;border-inline-start:2px solid var(--border)}
-.match-row + .match-row{margin-top:6px}
-:is(.notice-row,#operations) button{margin-block:4px}
-:is(.notice-row,#operations) label:not(:has([type=checkbox])){display:inline-grid;gap:5px;margin:4px;max-width:100%}
-/* El verde bosque y el acento lima de AgroPool se aplican a la cabecera del chat. */
-[data-visual] .chat-head{background:linear-gradient(120deg,#102f22,#24573c);color:#fff;border-block-end:3px solid #c9ef75;border-radius:calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0}
-[data-visual] .chat-head p{color:#e0eadc}
-[data-visual] h1{font-size:clamp(1.6rem,3vw,2.25rem);font-weight:700;letter-spacing:-.04em}
-@media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:14px}}
-@media(max-width:620px){
-  .site-nav{align-items:flex-start;flex-direction:column;gap:5px}
-  .brand-logo{width:36px;height:36px}
-}
-@media(max-width:480px){
-  .nav-link{min-height:44px;padding-inline:9px}
-  .compose-actions > button{flex:1 1 8rem}
-  #locations .bar > button{flex:1 1 auto}
-}
-</style>
 </head>
-<body>
+<body class="home-page">
 <header class="site-header">
+<nav class="site-nav" aria-label="Navegación principal">
+<div class="brand-group">
+<img class="brand-logo" src="/enjambre-rural.png" alt="" width="44" height="44">
+<div><a class="brand" href="#chat">Enjambre Rural</a><p>Inteligencia colectiva para comunidades rurales</p></div>
+</div>
+<div class="nav-links">
+<a class="nav-link" href="#chat" aria-current="location">Inicio</a>
+<a class="nav-link" href="#caminos-inicio">Caminos</a>
+<a class="nav-link" href="#operations" data-operations-link>Mis operaciones</a>
+<a class="nav-link" href="#mapa">Demostración</a>
+</div>
+</nav>
+</header>
+<main class="workspace">
+<section class="home-hero" aria-labelledby="home-title">
+<p class="eyebrow">Red de cooperación rural</p>
+<h1 id="home-title">¿Qué necesitás hoy?</h1>
+<p>Contale al asistente qué necesitás. Él se encarga de organizarlo con tus vecinos.</p>
+<div class="hero-actions">
+<button type="button" data-draft="Necesito que me traigan algo del pueblo"><span class="home-icon" aria-hidden="true">▣</span>Necesito que me acerquen algo</button>
+<button type="button" data-draft="Voy al pueblo y tengo lugar para llevar pedidos"><span class="home-icon" aria-hidden="true">↗</span>Tengo un viaje y puedo llevar pedidos</button>
+<button type="button" data-report-road><span class="home-icon road-icon" aria-hidden="true">⚠</span>Quiero avisar algo de un camino</button>
+</div>
+</section>
+<div class="home-grid">
+<section id="chat" class="panel chat" aria-labelledby="chat-title">
+<div class="chat-head">
+<span class="chat-avatar" aria-hidden="true">E</span>
+<div class="chat-heading"><h2 id="chat-title">Asistente de Enjambre</h2><p>Texto o audio · te pregunta solo lo que falta</p></div>
+<span class="home-badge">En línea</span>
+<button type="button" id="new-chat" class="ghost">Nuevo chat</button>
+</div>
+<div class="chat-body">
+<div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
+<label for="draft">Tu mensaje</label>
+<div class="chat-compose">
+<textarea id="draft" rows="2" maxlength="2000" aria-describedby="send-help" placeholder="Escribí o dictá tu mensaje"></textarea>
+<button type="button" id="mic">Audio</button>
+<button type="button" class="primary" id="send"><span aria-hidden="true">➤</span> Enviar</button>
+</div>
+<small id="send-help">Enter para enviar · Shift+Enter para un salto de línea. Podés revisar el dictado antes de enviarlo.</small>
+<label class="chat-provider" for="chat-provider">Proveedor del chat <select id="chat-provider"><option value="codex">Codex CLI</option><option value="groq">Groq</option></select></label>
+<div id="feedback" class="notice" role="status"></div>
+<div class="review"><h3>Revisá antes de publicar</h3><button id="preview">Revisar aviso</button>
+<fieldset hidden id="locations"><legend id="point-legend">Confirmá los dos lugares</legend><div class="bar"><label>Tu nombre o alias <input id="profile-name" maxlength="60" autocomplete="nickname"></label></div><p id="locations-role"></p><small>Marcá los dos puntos en el mapa. Tocá un marcador para ver su nombre. Podés escribir un nombre de referencia o usar el GPS si estás en ese lugar.</small><div class="bar"><label><span id="origin-label">Origen</span> <input id="point-origin" maxlength="200"></label><button id="gps-origin">Usar mi ubicación para origen</button></div><div class="bar"><label><span id="destination-label">Destino</span> <input id="point-destination" maxlength="200"></label><button id="gps-destination">Usar mi ubicación para destino</button></div><div class="bar"><label>Punto para marcar <select id="pin-target"><option id="origin-option" value="origin">Origen</option><option id="destination-option" value="destination">Destino</option></select></label></div><details id="neighbor-location" hidden><summary>Mi ubicación como vecino (opcional)</summary><label><span id="home-label">Ubicación del vecino</span> <input id="point-home" maxlength="200" placeholder="Dirección o referencia rural"></label> <button id="gps-home">Usar mi ubicación</button><small>Referencia privada. La entrega se hace en el punto de entrega del objeto.</small></details><div class="bar"><label>Dirección del punto seleccionado <input id="address-query" maxlength="200"></label><button type="button" id="find-address">Buscar dirección</button><small>Geocodificación © OpenStreetMap contributors</small></div><div id="address-options" aria-live="polite"></div><div id="additional-pickups"></div><label id="return-leg" hidden><input id="return-to-start" type="checkbox"> Después de mi destino personal, vuelvo al punto de salida</label><label id="return-time" hidden>Salida de regreso (hora argentina) <input type="datetime-local" id="return-start"></label><div id="notice-map" aria-label="Marcar origen y destino del aviso"></div><label><input type="checkbox" id="confirm-points"> <span id="confirmation-label">Confirmo origen y destino</span></label><output id="location-status" class="notice" data-state="info" aria-live="polite"></output></fieldset>
+<button id="discard-preview" class="ghost" hidden>Cancelar vista previa</button><button id="publish" class="primary" hidden>Publicar aviso</button>
+<output id="summary" class="notice" data-state="info"></output></div>
+<div id="chat-match-status" class="notice" role="status"></div>
+<div id="chat-discoveries" class="notice" role="status"></div>
+<div id="chat-matches" aria-label="Coincidencias de la conversación"></div>
+<p class="chat-code-line"><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
+</div></section>
+<div class="home-sidebar">
+<section id="caminos-inicio" class="panel roads-panel" aria-labelledby="home-roads-title">
+<div class="section-head"><h2 id="home-roads-title">Caminos de la zona</h2><span class="home-badge">En vivo</span></div>
+<div id="home-alerts" aria-live="polite"><p>Cargando avisos de caminos…</p></div>
+<div class="bar"><button type="button" id="my-roads">Ver todos los avisos</button> <button type="button" id="report-road" class="accent">Avisar sobre un camino</button></div>
+<section id="chat-roads" hidden aria-label="Caminos en la conversación"><button type="button" id="close-chat-roads">Cerrar caminos</button><iframe id="chat-roads-frame" title="Caminos y alertas"></iframe></section>
+<section id="road-activity" aria-labelledby="road-activity-title" hidden>
+<h3 id="road-activity-title">Actividad de caminos</h3><ol id="road-activity-items"></ol>
+</section>
+</section>
+<p id="operations-empty" class="section-caption" tabindex="-1" hidden>Tus operaciones aparecen acá cuando publiques un pedido o un viaje.</p>
+<section class="panel home-operations" aria-labelledby="home-operations-title">
+<h2 id="home-operations-title">Mis operaciones</h2>
+<details id="trip-map" hidden><summary>Mapa de mis recorridos y pedidos</summary><div id="trip-map-content"></div></details>
+<div id="operations" aria-live="polite"></div>
+<div id="avisos" aria-label="Otros avisos de tu perfil" hidden>
+<div class="bar"><button id="refresh">Actualizar avisos y traslados</button></div>
+<div id="list" aria-live="polite"></div>
+</div>
+<section id="my-activity" aria-labelledby="my-activity-title" hidden>
+<h3 id="my-activity-title">Mis operaciones activas</h3><ol id="my-activity-items"></ol>
+</section>
+</section>
+</div>
+</div>
+<section id="mapa" class="panel" aria-labelledby="map-title">
+<p class="eyebrow">Simulación · Armstrong, Santa Fe</p>
+<h2 id="map-title">Una comunidad, conectada.</h2>
+<p>Así se coordina Enjambre cuando los vecinos se suman. Personas y datos ficticios.</p>
+<div id="armstrong-activity"></div>
+<details id="route-example"><summary>Explorar los recorridos de ejemplo <span class="home-badge">Demostración</span></summary>
+<p>Probá un viaje de ejemplo a Armstrong y compará cuánto cambia la vuelta si entregás pedidos a tus vecinos. Pasá el cursor por una estancia para ver el pedido o tocala para abrir su ficha.</p>
+<div class="bar"><label for="scenario">Recorrido de ejemplo</label> <select id="scenario"><option value="door">Entregar en las tres estancias</option><option value="neighbor">El vecino retira en mi estancia</option></select></div>
+<p id="scenario-detail"></p>
+<details open><summary>Ver estancias y pedidos del ejemplo</summary><ol id="demo-orders"></ol>
+<small>Tocá un nombre para ver el casco en la imagen satelital. Los nombres son ficticios. La línea sigue caminos rurales hasta Armstrong y termina en el camino más próximo a cada casco. Los accesos, el estado del camino y los permisos de ingreso requieren verificación.</small></details>
+<div id="map" aria-label="Mapa del recorrido rural"></div>
+<div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
+<output id="result" class="notice" data-state="info" aria-live="polite"></output></details></section>
+</main>
+<footer class="site-footer"><div class="footer-inner">
+<div><strong>Inteligencia colectiva para el campo argentino</strong><p>Los datos de la demostración son ficticios.</p></div>
+<div class="footer-meta"><span>v{{VERSION}}</span> <a href="/changelog">Ver changelog</a></div>
 <div class="visual-switch" role="group" aria-label="Estilo visual" hidden>
 <button type="button" class="small" data-mode="light" aria-pressed="false">Visual claro</button>
 <button type="button" class="small" data-mode="dark" aria-pressed="false">Visual oscuro</button>
@@ -150,73 +147,9 @@ for (const button of visualButtons) {
 updateVisualButtons();
 visualSwitch.hidden = false;
 </script>
-<nav class="site-nav" aria-label="Navegación principal">
-<div class="brand-group"><img class="brand-logo" src="/enjambre-rural.png" alt="" width="42" height="42"><a class="brand" href="#chat">Enjambre Rural <span class="brand-version">· v{{VERSION}}</span></a><div class="brand-links">
-<a class="changes" href="/changelog">Ver changelog</a>
-<a class="changes" href="/caminos">Caminos y alertas</a>
-<!-- La demo conserva su propio sitio. Abrir en otra pestaña deja disponible el borrador de Enjambre. -->
-<a class="concept-link" href="https://agropool-servicios-agricolas.acousticturtle5.chatgpt.site" target="_blank" rel="noopener noreferrer" aria-label="Demo conceptual de AgroPool (abre en otra pestaña)">Demo conceptual <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-9 9m6 1v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
-</div></div>
-<!-- Trazos de Lucide en línea para que la navegación también funcione sin CDN. -->
-<div class="nav-links">
-<a class="nav-link" href="#chat" aria-current="location"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>Chat</a>
-<a class="nav-link" href="#mapa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>Demostración</a>
-</div>
-</nav>
-</header>
-<main class="workspace">
-<section id="chat" class="panel chat" aria-labelledby="chat-title">
-<div class="chat-head"><h1 id="chat-title">¿Qué necesitás llevar o traer?</h1>
-<p>Soy el asistente de Enjambre. Contame qué necesitás trasladar, si tenés lugar en un viaje o qué pasó en un camino.</p></div>
-<div class="chat-body">
-<div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
-<label for="draft">Tu mensaje</label>
-<textarea id="draft" rows="2" maxlength="2000" aria-describedby="send-help" placeholder="Por ejemplo: Mañana vuelvo de Armstrong y tengo lugar en la chata."></textarea>
-<div class="bar compose-actions"><label for="chat-provider">Proveedor del chat <select id="chat-provider"><option value="codex">Codex CLI</option><option value="groq">Groq</option></select></label><button id="mic">Grabar audio</button><button class="primary" id="send">Enviar mensaje</button><button type="button" id="new-chat" class="ghost">Nuevo chat</button></div>
-<small id="send-help">Enter para enviar · Shift+Enter para un salto de línea. Podés revisar el dictado antes de enviarlo.</small>
-<div id="feedback" class="notice" role="status"></div>
-<div class="review"><button id="preview">Revisar aviso</button>
-<fieldset hidden id="locations"><legend id="point-legend">Confirmá los dos lugares</legend><div class="bar"><label>Tu nombre o alias <input id="profile-name" maxlength="60" autocomplete="nickname"></label></div><p id="locations-role"></p><small>Marcá los dos puntos en el mapa. Tocá un marcador para ver su nombre. Podés escribir un nombre de referencia o usar el GPS si estás en ese lugar.</small><div class="bar"><label><span id="origin-label">Origen</span> <input id="point-origin" maxlength="200"></label><button id="gps-origin">Usar mi ubicación para origen</button></div><div class="bar"><label><span id="destination-label">Destino</span> <input id="point-destination" maxlength="200"></label><button id="gps-destination">Usar mi ubicación para destino</button></div><div class="bar"><label>Punto para marcar <select id="pin-target"><option id="origin-option" value="origin">Origen</option><option id="destination-option" value="destination">Destino</option></select></label></div><details id="neighbor-location" hidden><summary>Mi ubicación como vecino (opcional)</summary><label><span id="home-label">Ubicación del vecino</span> <input id="point-home" maxlength="200" placeholder="Dirección o referencia rural"></label> <button id="gps-home">Usar mi ubicación</button><small>Referencia privada. La entrega se hace en el punto de entrega del objeto.</small></details><div class="bar"><label>Dirección del punto seleccionado <input id="address-query" maxlength="200"></label><button type="button" id="find-address">Buscar dirección</button><small>Geocodificación © OpenStreetMap contributors</small></div><div id="address-options" aria-live="polite"></div><div id="additional-pickups"></div><label id="return-leg" hidden><input id="return-to-start" type="checkbox"> Después de mi destino personal, vuelvo al punto de salida</label><label id="return-time" hidden>Salida de regreso (hora argentina) <input type="datetime-local" id="return-start"></label><div id="notice-map" aria-label="Marcar origen y destino del aviso"></div><label><input type="checkbox" id="confirm-points"> <span id="confirmation-label">Confirmo origen y destino</span></label><output id="location-status" class="notice" data-state="info" aria-live="polite"></output></fieldset>
-<button id="discard-preview" class="ghost" hidden>Cancelar vista previa</button><button id="publish" class="primary" hidden>Publicar aviso</button>
-<output id="summary" class="notice" data-state="info"></output></div>
-<div id="chat-match-status" class="notice" role="status"></div>
-<div id="chat-discoveries" class="notice" role="status"></div>
-<div id="chat-matches" aria-label="Coincidencias de la conversación"></div>
-<div class="bar"><button type="button" id="my-roads">Mis alertas de caminos</button> <button type="button" id="report-road">Avisar sobre un camino</button></div>
-<section id="chat-roads" hidden aria-label="Caminos en la conversación"><button type="button" id="close-chat-roads">Cerrar caminos</button><iframe id="chat-roads-frame" title="Caminos y alertas" style="display:block;width:100%;height:min(78vh,780px);min-height:350px;border:0"></iframe></section>
-<details id="trip-map" hidden><summary>Mapa de mis recorridos y pedidos</summary><div id="trip-map-content"></div></details>
-<div id="operations" aria-live="polite"></div>
-<div id="avisos" aria-label="Otros avisos de tu perfil" hidden>
-<div class="bar"><button id="refresh">Actualizar avisos y traslados</button></div>
-<div id="list" aria-live="polite"></div>
-</div>
-<p><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
-</div></section>
-<aside aria-label="Actividad y ayuda">
-<section id="my-activity" class="steps panel" aria-labelledby="my-activity-title" hidden>
-<h2 id="my-activity-title">Mis operaciones activas</h2><ol id="my-activity-items"></ol>
-</section>
-<section id="road-activity" class="steps panel" aria-labelledby="road-activity-title" hidden>
-<h2 id="road-activity-title">Actividad de caminos</h2><ol id="road-activity-items"></ol>
-</section>
-<section class="steps panel" aria-labelledby="guia"><h2 id="guia">Cómo publicar un aviso</h2>
-<ol><li><h3>Contá tu plan</h3><p>Escribí o dictá qué necesitás trasladar o qué viaje ofrecés.</p></li>
-<li><h3>Revisá los datos</h3><p>Respondé las preguntas del asistente y confirmá el origen y el destino.</p></li>
-<li><h3>Publicá tu aviso</h3><p>El asistente te muestra los viajes o pedidos compatibles en la conversación.</p></li></ol></section>
-</aside>
-<section id="mapa" class="panel" aria-labelledby="map-title"><h2 id="map-title">Demostración en Armstrong</h2>
-<p>Seguí cómo vecinos ficticios coordinan un traslado. Los lugares aproximados y el aviso simulado aparecen identificados en el mapa.</p>
-<div id="armstrong-activity"></div>
-<details id="route-example"><summary>Explorar los recorridos de ejemplo</summary>
-<p>Probá un viaje de ejemplo a Armstrong y compará cuánto cambia la vuelta si entregás pedidos a tus vecinos. Pasá el cursor por una estancia para ver el pedido o tocala para abrir su ficha.</p>
-<div class="bar"><label for="scenario">Recorrido de ejemplo</label> <select id="scenario"><option value="door">Entregar en las tres estancias</option><option value="neighbor">El vecino retira en mi estancia</option></select></div>
-<p id="scenario-detail"></p>
-<details open><summary>Ver estancias y pedidos del ejemplo</summary><ol id="demo-orders"></ol>
-<small>Tocá un nombre para ver el casco en la imagen satelital. Los nombres son ficticios. La línea sigue caminos rurales hasta Armstrong y termina en el camino más próximo a cada casco. Los accesos, el estado del camino y los permisos de ingreso requieren verificación.</small></details>
-<div id="map" aria-label="Mapa del recorrido rural"></div>
-<div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
-<output id="result" class="notice" data-state="info" aria-live="polite"></output></details></section>
-</main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/map-tiles.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
+</div></footer>
+<script type="module" src="/home-alerts.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/map-tiles.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
 <script type="module">
 // Los enlaces conservan el historial y el desplazamiento nativo del navegador.
 function markCurrentSection() {
@@ -226,6 +159,28 @@ function markCurrentSection() {
     else link.removeAttribute('aria-current');
   }
 }
+// Los accesos rápidos usan los mismos eventos que el compositor y el reporte.
+const sendControl = document.getElementById('send');
+const draft = document.getElementById('draft');
+for (const button of document.querySelectorAll('[data-draft]')) {
+  button.addEventListener('click', () => {
+    if (sendControl.disabled) return;
+    draft.value = button.dataset.draft;
+    draft.dispatchEvent(new Event('input', {bubbles: true}));
+    sendControl.click();
+  });
+}
+document.querySelector('[data-report-road]').addEventListener('click', () => {
+  document.getElementById('report-road').click();
+});
+// Si todavía no hay operaciones, el acceso explica el estado sin desplegar una tarjeta vacía.
+document.querySelector('[data-operations-link]').addEventListener('click', event => {
+  if (document.getElementById('operations').getClientRects().length) return;
+  event.preventDefault();
+  document.getElementById('operations-empty').hidden = false;
+  location.hash = '#operations';
+  document.getElementById('operations-empty').focus();
+});
 window.addEventListener('hashchange', markCurrentSection);
 markCurrentSection();
 </script>
