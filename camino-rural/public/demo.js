@@ -180,7 +180,7 @@ el('send').onclick=async()=>{
     // confirmaciones de puntos y publicación siguen siendo explícitas.
     if(answer.action==='review')await reviewNotice([...history]);
     if(answer.action==='show_matches'){
-      try{await loadBoard(undefined,{kind:answer.kind});}
+      try{await loadBoard(undefined,{kind:answer.kind});setNotice('chat-match-status','');}
       catch(error){setNotice('chat-match-status',error.message,'error');}
     }
     el('messages').scrollTop=el('messages').scrollHeight;setNotice('feedback','','neutral');
@@ -446,6 +446,7 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     if(revision!==boardRevision)return;
     if(data.vehicles)savedFleet=data.vehicles;
     rememberOpenNotices(data.mine);
+    el('avisos').hidden=!data.mine.length;
     if(resume){
       const newcomers=data.matches.filter(match=>!visibleMatchKeys.has(matchKey(match)));
       for(const match of newcomers)automaticNoticeIds.add(match.mine);
@@ -458,7 +459,6 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     const list=el('list');list.replaceChildren();
     for(const own of data.mine)renderNotice(own,data.matches.filter(match=>match.mine===own.id),inChat(own,chatFilter));
     if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
-    if(!data.mine.length)list.textContent='Todavía no publicaste avisos desde este navegador.';
   }finally{if(revision===boardRevision)boardLoading=false;}
 }
 
@@ -605,8 +605,8 @@ el('publish').onclick=async()=>{
   }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
-el('refresh').onclick=()=>loadBoard().catch(e=>{el('list').textContent=e.message;});
-void loadBoard(undefined,activeChatMatches,{resume:true}).catch(e=>{el('list').textContent=e.message;});
+el('refresh').onclick=()=>loadBoard().catch(e=>setNotice('chat-match-status',e.message,'error'));
+void loadBoard(undefined,activeChatMatches,{resume:true}).catch(e=>setNotice('chat-match-status',e.message,'error'));
 // La pestaña visible descubre cambios sin llamar al modelo. Las rutas y
 // cotizaciones se comprueban sólo para las fichas que cambiaron.
 setInterval(watchMatches,30000);

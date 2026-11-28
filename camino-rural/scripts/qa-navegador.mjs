@@ -40,6 +40,8 @@ globalThis.fetch=async(uri,opts)=>{
       return Response.json({choices:[{message:{content:'{"action":"review"}'},finish_reason:'stop'}]});
     if(review&&prompt==='Buscá coincidencias para mis pedidos')
       return Response.json({choices:[{message:{content:'{"action":"matches","kind":"pedido"}'},finish_reason:'stop'}]});
+    if(review&&prompt==='¿Qué pedidos tengo publicados?')
+      return Response.json({choices:[{message:{content:'{"action":"notices","kind":"pedido"}'},finish_reason:'stop'}]});
     if(review&&prompt==='Combiná las solicitudes para mi viaje')
       return Response.json({choices:[{message:{content:'{"action":"combinations"}'},finish_reason:'stop'}]});
     let data;
@@ -274,9 +276,11 @@ try{
   await driver.locator('#discard-preview').click();
   await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
   await driver.locator('#send').click();
+  // Esperar el turno evita leer la ficha previa mientras el chat la actualiza.
+  await driver.waitForFunction(()=>!document.getElementById('send').disabled);
   const publishedOptions=driver.locator('#chat-matches .published-order-search');
   await publishedOptions.getByText(/^Pedidos \d+ \+ \d+ \+ \d+ \+ \d+ ·/).waitFor();
-  assert.match(await publishedOptions.innerText(),/km del plan vigente/);
+  await publishedOptions.getByText(/km del plan vigente/).first().waitFor();
   const tripId=await driver.evaluate(async()=>{
     const response=await fetch('/api/notices',{headers:{'X-Notebook':localStorage.getItem('camino.notebook')}});
     return (await response.json()).mine.find(notice=>notice.kind==='oferta').id;
@@ -291,6 +295,15 @@ try{
   await neighbor.locator('#discard-preview').click();
   await neighbor.reload();
   assert.ok(await neighbor.locator('#publish').isHidden());
+  assert.equal(await neighbor.locator('#chat #avisos').count(),1);
+  assert.equal(await neighbor.getByRole('link',{name:'Mis avisos',exact:true}).count(),0);
+  await neighbor.locator('#draft').fill('¿Qué pedidos tengo publicados?');
+  await neighbor.locator('#send').click();
+  await neighbor.locator('#messages').getByText(/Encontré un aviso de tu perfil/).waitFor();
+  await neighbor.locator('#chat-matches').getByText(/Caja QA/).first().waitFor();
+  await driver.locator('#draft').fill('¿Qué pedidos tengo publicados?');
+  await driver.locator('#send').click();
+  await driver.locator('#messages').getByText(/Todavía no hay avisos propios de ese tipo/).waitFor();
   await neighbor.locator('#draft').fill('Buscá coincidencias para mis pedidos');
   await neighbor.locator('#send').click();
   await neighbor.locator('#messages').getByText(/Encontré 1 coincidencia/).waitFor();

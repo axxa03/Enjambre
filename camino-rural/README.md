@@ -5,7 +5,7 @@ En el encabezado de la aplicación, **Visual claro** y **Visual oscuro** aplican
 El archivo `VERSION` identifica la versión funcional de la demo. Cada entrega con una funcionalidad mayor incrementa la versión menor; las correcciones incrementan el parche. El build coloca esa versión junto al nombre, arriba de la aplicación y del panel administrativo, y en `/api/version`.
 El dictado permite grabar hasta 10 minutos y terminar manualmente antes. Se solicita audio a 64 kb/s (unos 4,8 MB en 10 minutos); como el navegador puede variar la compresión, se valida el límite de 8 MB antes del envío y también en el servidor. El corte de duración evita dejar el micrófono abierto indefinidamente. La transcripción se agrega al borrador para revisarla antes de enviar.
 
-La conversación aparece antes del mapa tanto en teléfono como en computadora. Enter envía el mensaje; Shift+Enter agrega una línea. El bloqueo compartido del botón y el teclado evita duplicados y envíos mientras se restaura el historial.
+La conversación aparece antes del mapa tanto en teléfono como en computadora. Enter envía el mensaje; Shift+Enter agrega una línea. El bloqueo compartido del botón y el teclado evita duplicados y envíos mientras se restaura el historial. Las fichas de avisos y traslados están en el chat. Preguntar «¿Qué pedidos tengo publicados?» abre las fichas propias del tipo pedido con su estado y los controles disponibles.
 
 **Nuevo chat** descarta el borrador y la vista previa locales y abre otra conversación, con su propio código. Los avisos, los vehículos y el historial técnico de la conversación anterior conservan su almacenamiento habitual.
 
