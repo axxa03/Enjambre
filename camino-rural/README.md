@@ -111,4 +111,4 @@ La propuesta de reprogramación conserva los horarios que el viajante mostró al
 
 Las coincidencias y las ofertas preliminares admiten retiros y entregas hasta 5 km de la ruta base. La cotización conserva el umbral tarifario de 2 km para el retiro.
 
-El secreto opcional GROQ_API_KEY_BACKUP habilita una segunda clave para chat, revisión y dictado con Groq. Cada solicitud empieza con GROQ_API_KEY. Ante un rechazo de credencial o un límite de uso, se prueba la segunda clave inmediatamente. Ante otros fallos, primero se agotan los modelos de la principal. Las dos claves pueden compartir cuota si pertenecen a la misma organización.
+Groq admite hasta tres secretos de servidor para chat, revisión y dictado: `GROQ_API_KEY`, `GROQ_API_KEY_BACKUP` y `GROQ_API_KEY_BACKUP_2`. Cada solicitud elige al azar entre las claves configuradas y distintas. Ante un rechazo de credencial o límite de uso, pasa de inmediato a la siguiente clave disponible. Ante otros fallos, primero prueba los modelos restantes de la clave actual. Las claves de una misma organización pueden compartir cuota.

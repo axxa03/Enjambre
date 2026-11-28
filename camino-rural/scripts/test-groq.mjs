@@ -4,10 +4,11 @@ import {groq} from '../worker/groq.mjs';
 // Exercise actual request routing without consuming provider quota. In particular,
 // high reasoning may exhaust its budget without ever producing a final answer.
 const originalFetch=globalThis.fetch;
+const originalRandom=Math.random;
 const primary='qwen/qwen3.8-27b', fallback='openai/gpt-oss-120b';
 const request=()=>new Request('https://demo/api/chat',{method:'POST',body:JSON.stringify([{role:'user',content:'Hola',model:'untrusted-ui-metadata'}])});
 const completion=(text,finish_reason='stop')=>Response.json({choices:[{message:{content:text},finish_reason}]});
-async function run(responses,path='/api/chat',backup){
+async function run(responses,path='/api/chat',backup,third){
   const calls=[];
   globalThis.fetch=async(url,options)=>{
     // Workers throws before sending a request with redirect: 'error'.
@@ -15,10 +16,11 @@ async function run(responses,path='/api/chat',backup){
     calls.push({...JSON.parse(options.body),authorization:options.headers.Authorization});
     const next=responses.shift();if(next instanceof Error)throw next;return next;
   };
-  const response=await groq(request(),{GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:backup},path);
+  const response=await groq(request(),{GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:backup,GROQ_API_KEY_BACKUP_2:third},path);
   return {status:response.status,data:await response.json(),calls};
 }
 try{
+  Math.random=()=>0;
   let result=await run([completion('Hola')]);
   assert.equal(result.data.model,primary);assert.equal(result.calls.length,1);
   assert.equal(result.calls[0].reasoning_effort,'high');
@@ -57,6 +59,17 @@ try{
   }
   result=await run([completion('Con principal')],'/api/chat','backup-test');
   assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer test']);
+  result=await run([new Response('',{status:429}),new Response('',{status:401}),completion('Tercera clave')],'/api/chat','backup-test','third-test');
+  assert.equal(result.data.text,'Tercera clave');
+  assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer test','Bearer backup-test','Bearer third-test']);
+  Math.random=()=>0.5;
+  result=await run([new Response('',{status:429}),new Response('',{status:401}),completion('Primera clave')],'/api/chat','backup-test','third-test');
+  assert.equal(result.data.text,'Primera clave');
+  assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer backup-test','Bearer third-test','Bearer test']);
+  Math.random=()=>0.9;
+  result=await run([completion('Inicio con la tercera')],'/api/chat','backup-test','third-test');
+  assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer third-test']);
+  Math.random=()=>0;
   const voiceCalls=[];
   globalThis.fetch=async(url,options)=>{
     assert.equal(url,'https://api.groq.com/openai/v1/audio/transcriptions');
@@ -91,4 +104,4 @@ try{
   }
   assert.equal(calls.length,2);
   console.log('Qwen high, fallback, atribución, truncamiento y errores verificados.');
-}finally{globalThis.fetch=originalFetch;}
+}finally{globalThis.fetch=originalFetch;Math.random=originalRandom;}

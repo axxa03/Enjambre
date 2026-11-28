@@ -1,4 +1,5 @@
 [
+  {"version":"0.18.1","changes":["El chat, la revisión y el dictado con Groq eligen al azar entre hasta tres claves y prueban las restantes si la primera falla."]},
   {"version":"0.18.0","changes":["El chat detecta coincidencias nuevas para los avisos abiertos y agrega al chat sus fichas y comprobaciones. Revisa al volver a la pestaña y cada 30 segundos mientras está visible."]},
   {"version":"0.17.1","changes":["El chat aprovecha el tipo de traslado, los horarios y la categoría ya declarados, y conserva las opciones de entrega y retiro para coordinar.","El chat oculta los bloques JSON que el proveedor adjunta a sus respuestas."]},
   {"version":"0.17.0","changes":["El chat propone grupos de pedidos nuevos para viajes publicados y calcula su capacidad, desvío e ingreso junto con lo ya confirmado.","Las ofertas verificadas de un pedido se comparan y se ordenan al mostrarlas en el chat."]},

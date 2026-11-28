@@ -30,7 +30,7 @@ function aiConnection(env,audio){
   const prefix=audio?'AI_AUDIO_':'AI_CHAT_';
   const settings=['BASE_URL','API_KEY','MODEL'].map(suffix=>env[prefix+suffix]);
   if(settings.every(value=>value===undefined)){
-    const keys=[...new Set([env.GROQ_API_KEY,env.GROQ_API_KEY_BACKUP].map(key=>key?.trim()).filter(Boolean))];
+    const keys=[...new Set([env.GROQ_API_KEY,env.GROQ_API_KEY_BACKUP,env.GROQ_API_KEY_BACKUP_2].map(key=>key?.trim()).filter(Boolean))];
     if(!keys.length)throw Error('Falta configurar el proveedor de '+(audio?'voz.':'texto.'));
     return {base:'https://api.groq.com/openai/v1',keys,models:audio?['whisper-large-v3-turbo']:CHAT_MODELS,groq:true};
   }
@@ -64,11 +64,14 @@ export async function groq(request,env,path){
     }
   }catch{return error('No se pudo leer el mensaje o audio.',400);}
   // Audio stays on Whisper. Chat and notice extraction share the same cascade.
-  // Se prueba cada combinación como máximo una vez. Aprender de un fallo
-  // en una solicitud no cambia qué clave se prueba primero en la siguiente.
+  // El punto de partida aleatorio reparte solicitudes entre instancias del
+  // Worker sin estado compartido. El orden circular visita cada clave una vez.
+  const keys=connection.keys;
+  const start=keys.length>1?Math.floor(Math.random()*keys.length):0;
   const models=connection.models;
   let failure='No se pudo conectar con el proveedor.';
-  for(const [index,key] of connection.keys.entries()){
+  for(let index=0;index<keys.length;index++){
+    const key=keys[(start+index)%keys.length];
     headers.Authorization='Bearer '+key;
     for(const model of models){
       try{
@@ -79,7 +82,7 @@ export async function groq(request,env,path){
           failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
           // Una credencial rechazada no sirve para otro modelo. Ante cuota,
           // priorizá el respaldo si existe y conservá la cascada si es la última clave.
-          if(r.status===401||r.status===403||(r.status===429&&index+1<connection.keys.length))break;
+          if(r.status===401||r.status===403||(r.status===429&&index+1<keys.length))break;
           continue;
         }
         const data=await r.json();const choice=data.choices?.[0];
