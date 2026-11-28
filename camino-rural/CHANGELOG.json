@@ -1,4 +1,5 @@
 [
+  {"version":"0.19.3","changes":["La búsqueda de pedidos por recorrido usa los extremos y la ventana del viaje, sin pedir la ficha del vehículo.","La revisión recupera los datos de seguridad y acondicionamiento cuando Groq los devuelve fuera del campo de carga."]},
   {"version":"0.19.2","changes":["La ficha usa los horarios de salida y regreso ya declarados y no exige un horario adicional para el retiro sin franja propia.","Groq recibe instrucciones para recuperar fichas parciales y el modelo de respaldo usa más razonamiento en la revisión."]},
   {"version":"0.19.1","changes":["La demo publicada valida las fichas de carga y regreso antes de mostrarlas, y entrega al modelo las fechas de hoy y mañana."]},
   {"version":"0.19.0","changes":["El chat muestra y permite gestionar los avisos propios en la misma conversación. Entiende consultas como «¿Qué pedidos tengo publicados?» y trae las fichas y su estado."]},

@@ -41,6 +41,9 @@ try{
   assert.equal(recovered.calls[1].reasoning_format,undefined);
   const order={kind:'pedido',origin:'Armstrong',destination:'Los Aromos',start:'2099-01-01T14:00',end:'2099-01-01T18:00',detail:'Dos bolsas',kg:40,quantity:2,lengthM:0.55,widthM:0.35,heightM:0.15};
   const validOrder={...order,cargo:{safety:'ordinaria',category:'alimentos',needs:[]}};
+  const flattened=await run([completion(JSON.stringify({...order,...validOrder.cargo}))],'/api/preview');
+  assert.deepEqual(JSON.parse(flattened.data.text),validOrder);
+  assert.equal(flattened.calls.length,1);
   const corrected=await run([completion(JSON.stringify(order)),completion(JSON.stringify(validOrder))],'/api/preview');
   assert.equal(corrected.data.model,fallback);
   assert.equal(corrected.data.reasoning_effort,'medium');
