@@ -1,4 +1,5 @@
 [
+  {"version":"0.17.0","changes":["El chat propone grupos de pedidos nuevos para viajes publicados y calcula su capacidad, desvío e ingreso junto con lo ya confirmado.","Las ofertas verificadas de un pedido se comparan y se ordenan al mostrarlas en el chat."]},
   {"version":"0.16.0","changes":["El chat combina candidatos encontrados en distintas páginas, puede sugerir traslados con más de tres pedidos y conserva las mejores combinaciones verificadas durante la búsqueda."]},
   {"version":"0.15.2","changes":["Groq puede usar una segunda clave al responder el chat, revisar un aviso o transcribir audio si falla la principal."]},
   {"version":"0.15.1","changes":["El chat continúa la búsqueda de coincidencias del borrador hasta terminar de revisar los candidatos sin pedir más páginas al usuario.","Al recargar una conversación, vuelve a consultar y mostrar los avisos y las coincidencias que se estaban viendo en el chat."]},

@@ -144,14 +144,15 @@ async function priceOffer(db,env,trip,order,individual,policy,saveBase=true){
   return transportQuote(trip,order,await individualDistance(trip,individual,env),policy);
 }
 
-// Cotizar un borrador reutiliza la evaluación vial y tarifaria completa. La
-// oferta preliminar no abre turnos ni fija la ruta base en la base de datos.
+// Las sugerencias reutilizan la evaluación vial y tarifaria completa sin
+// abrir turnos ni fijar la ruta base en la base de datos. La entrega se
+// estima con todas las reservas, aunque la tarifa siga siendo individual.
 export async function previewTripQuote(db,env,trip,order,policy){
-  const {individual}=await assess(db,env,trip,order,policy);
+  const {plan,individual}=await assess(db,env,trip,order,policy);
   const quote=await priceOffer(db,env,trip,order,individual,policy,false);
   return {amount:quote.amount,condition:quote.condition,starts:trip.starts,origin:trip.origin,destination:trip.destination,
     extraKm:(quote.distances?quote.distances.inside+quote.distances.outside+quote.distances.delivery:individual.extraMeters)/1000,
-    deliveryAt:individual.stops.find(stop=>stop.orderId===order.id&&stop.label==='Entrega')?.arrival};
+    deliveryAt:plan.stops.find(stop=>stop.orderId===order.id&&stop.label==='Entrega')?.arrival};
 }
 
 export async function expireBookings(db,now){

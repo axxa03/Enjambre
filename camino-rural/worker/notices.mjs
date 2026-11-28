@@ -1,5 +1,5 @@
 import {checkDeclaration,cargoClasses,cargoConditions} from './cargo.mjs';
-import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads,IncompatibleOffer,previewTripQuote} from './bookings.mjs';
+import {ensureBookings,currentPolicy,expireBookings,selectCompartment,activeLoads,noticeRecord,IncompatibleOffer,previewTripQuote} from './bookings.mjs';
 import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
@@ -59,21 +59,21 @@ async function prepareTrip(env,owner,draft,starts,ends){
     vehicle,vehicleId:draft.vehicleId,loads:draft.loads,minimumFee:draft.minimumFee,returnToStart:draft.returnToStart===true}};
 }
 
-async function draftTripOrders(env,owner,draft,starts,ends,offset,frontier,policy){
-  let capacity;
-  try{capacity=await prepareTrip(env,owner,draft,starts,ends);}catch(error){return invalid(error.message);}
-  const trip={...capacity.details,id:crypto.randomUUID(),kind:'oferta',owner,starts,ends,kg:draft.kg,volume:capacity.volume,
-    tripStart:draft.coordinates.origin,personalDestination:draft.coordinates.destination};
-  // A diferencia de las cotizaciones del vecino, aquí se inspeccionan pedidos
-  // publicados desde un viaje provisional, sin crear reservas ni abrir plazos.
+async function matchingTripOrders(env,trip,offset,frontier,policy,{reserved=[],agreedIncome=0,searchRevision}={}){
+  const {owner,starts,ends,origin,destination}=trip;
+  // Las sugerencias son de lectura tanto para el borrador como para el aviso
+  // publicado. Las cargas confirmadas conservan su asignación de sector.
+  const freeKg=trip.kg-reserved.reduce((sum,order)=>sum+order.kg,0);
+  const freeVolume=trip.volume-reserved.reduce((sum,order)=>sum+order.volume,0);
   const pageSize=3;
   const eligible=`SELECT n.*,c.volume_m3 AS volume,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
     WHERE n.kind='pedido' AND n.owner<>? AND max(n.starts,?)<=min(n.ends,?) AND n.kg<=? AND c.volume_m3<=?
       AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('en curso','cancelado','finalizado'))
-      AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia','finalizado'))`;
-  const filters=[owner,starts,ends,trip.kg,trip.volume];
+      AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state NOT IN
+        ('negociación','pendiente de confirmación','rechazado','vencido','cancelado','liberado'))`;
+  const filters=[owner,starts,ends,freeKg,freeVolume];
   const {results}=await env.DB.prepare(eligible+' ORDER BY n.starts,n.id LIMIT ? OFFSET ?').bind(...filters,pageSize+1,offset).all();
-  const origin=town(draft.origin),destination=town(draft.destination),offers=[],verified=[];
+  const offers=[],verified=[];
   let unverified=0;
   function matchCorridor({details,...record}){
     const order={...JSON.parse(details),...record};
@@ -105,7 +105,7 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,frontier,polic
   }
   const seeds=[[],...frontier.filter(ids=>ids.every(id=>previous.has(id))).map(ids=>ids.map(id=>previous.get(id)))];
   const combinations=[],tried=new Set(),matrices=new Map();
-  let combinationUnverified=false,providerUnavailable=false;
+  let combinationUnverified=false,providerUnavailable=false,baselineKm;
   // La página limita nuevas cotizaciones, no el grupo. Así se pueden ampliar
   // combinaciones previas sin enumerar el conjunto potencia de toda la base.
   for(const seed of seeds){
@@ -116,14 +116,17 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,frontier,polic
       const key=ids.join(',');
       if(tried.has(key))continue;
       tried.add(key);
-      if(group.reduce((sum,order)=>sum+order.kg,0)>trip.kg||group.reduce((sum,order)=>sum+order.volume,0)>trip.volume)continue;
+      if(group.reduce((sum,order)=>sum+order.kg,0)>freeKg||group.reduce((sum,order)=>sum+order.volume,0)>freeVolume)continue;
       if(group.length>draftGroupMax){combinationUnverified=true;continue;}
       // Las asignaciones alternativas evitan descartar un conjunto por haber
       // usado para su primer bulto el único sector donde cabe el siguiente.
-      if(!canAssignDraftOrders(trip,group,[],policy))continue;
+      if(!canAssignDraftOrders(trip,group,reserved,policy))continue;
       try{
-        const route=await logisticsRoute(trip,group,env,matrices);
-        combinations.push({ids,originalKm:route.originalMeters/1000,modifiedKm:route.modifiedMeters/1000});
+        const route=await logisticsRoute(trip,[...reserved,...group],env,matrices);
+        // En un viaje con carga acordada, el punto de comparación es la
+        // ruta comprometida, aunque los pedidos nuevos cambien sus paradas.
+        baselineKm??=reserved.length?(await logisticsRoute(trip,reserved,env,matrices)).modifiedMeters/1000:route.originalMeters/1000;
+        combinations.push({ids,originalKm:baselineKm,modifiedKm:route.modifiedMeters/1000});
       }catch(error){
         if(error instanceof NoFeasibleRoute)continue;
         combinationUnverified=true;
@@ -132,7 +135,7 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,frontier,polic
     }
     if(providerUnavailable)break;
   }
-  return Response.json({offers,combinations,combinationUnverified,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({offers,combinations,minimumFee:trip.minimumFee,agreedIncome,searchRevision,combinationUnverified,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
 }
 
 const draftGroupMax=32;
@@ -154,19 +157,46 @@ async function draftOffers(request,env,owner){
   if(request.method!=='POST')return invalid('Método no admitido.',405);
   let input;
   try{input=await request.json();}catch{return invalid('El borrador no contiene JSON válido.');}
-  const n=input?.draft,offset=input?.offset??0,frontier=input?.frontier??[];
-  if(!['pedido','oferta'].includes(n?.kind)||!Number.isSafeInteger(offset)||offset<0||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
+  const n=input?.draft,tripId=input?.tripId,offset=input?.offset??0,frontier=input?.frontier??[];
+  const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
+  if(!Number.isSafeInteger(offset)||offset<0||!Array.isArray(frontier)||frontier.length>5||
+    frontier.some(group=>!Array.isArray(group)||!group.length||group.length>draftGroupMax||new Set(group).size!==group.length||group.some(id=>!validId(id))))
+    return invalid('El grupo de pedidos para comparar no es válido.');
+  if(tripId!=null){
+    if(n||!validId(tripId))return invalid('Identificá el viaje publicado.');
+    await ensureBookings(env.DB);
+    const {results:[own]}=await env.DB.prepare(`SELECT n.id FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
+      WHERE n.id=? AND n.owner=? AND n.kind='oferta' AND n.starts>?
+        AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase NOT IN ('publicado','preparado'))`)
+      .bind(tripId,owner,Date.now()).all();
+    if(!own)return invalid('Viaje no disponible.',404);
+    const trip=await noticeRecord(env.DB,own.id);
+    if(!trip.vehicle)return invalid('El viaje necesita una ficha de vehículo.');
+    const {results:commitments}=await env.DB.prepare('SELECT shipment,sector,amount,state FROM bookings WHERE trip=? ORDER BY rowid').bind(trip.id).all();
+    const reserved=await Promise.all(commitments.filter(row=>activeLoads.includes(row.state))
+      .map(async row=>({...await noticeRecord(env.DB,row.shipment),sector:row.sector})));
+    const agreedIncome=commitments.filter(row=>activeLoads.includes(row.state)||['entregado','finalizado'].includes(row.state))
+      .reduce((sum,row)=>sum+row.amount,0);
+    const policy=await currentPolicy(env.DB);
+    // Si cambian el viaje, las reservas o las tarifas mientras el chat
+    // recorre páginas, tiene que volver a comparar desde el estado nuevo.
+    const fingerprint=JSON.stringify([trip.starts,trip.ends,trip.kg,trip.loads,trip.returnStarts,trip.minimumFee,commitments,policy]);
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint));
+    const searchRevision=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    return matchingTripOrders(env,trip,offset,frontier,policy,{reserved,agreedIncome,searchRevision});
+  }
+  if(!['pedido','oferta'].includes(n?.kind)||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
       !validPoint(n.coordinates?.origin)||!validPoint(n.coordinates?.destination))return invalid('Revisá el origen y el destino del borrador.');
   const starts=argentinaInstant(n.start),ends=argentinaInstant(n.end),now=Date.now();
   if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<now)return invalid('Revisá la ventana horaria del pedido.');
   await ensureBookings(env.DB);
   const policy=await currentPolicy(env.DB);
   if(n.kind==='oferta'){
-    const uuid=/^[a-f0-9-]{36}$/;
-    if(!Array.isArray(frontier)||frontier.length>5||frontier.some(group=>!Array.isArray(group)||!group.length||
-      group.length>draftGroupMax||new Set(group).size!==group.length||group.some(id=>typeof id!=='string'||!uuid.test(id))))
-      return invalid('El grupo de pedidos para comparar no es válido.');
-    return draftTripOrders(env,owner,n,starts,ends,offset,frontier,policy);
+    let capacity;
+    try{capacity=await prepareTrip(env,owner,n,starts,ends);}catch(error){return invalid(error.message);}
+    const trip={...capacity.details,id:crypto.randomUUID(),kind:n.kind,owner,starts,ends,kg:n.kg,volume:capacity.volume,
+      origin:town(n.origin),destination:town(n.destination),tripStart:n.coordinates.origin,personalDestination:n.coordinates.destination};
+    return matchingTripOrders(env,trip,offset,frontier,policy);
   }
   let capacity;
   try{capacity=orderCapacity(n,policy,true);}catch(error){return invalid(error.message);}

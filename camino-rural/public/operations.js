@@ -53,13 +53,14 @@
     button(controls,'Consultar oferta de transporte',consult);
     return {parent,match,consult};
   }
-  function compareOffers(parent,group,candidates){
-    if(candidates.length<2)return;
-    button(parent,'Comparar ofertas',async()=>{
+  function compareOffers(parent,group,candidates,{automatic=false}={}){
+    if(candidates.length<2)return false;
+    const compare=button(parent,'Comparar ofertas',async()=>{
       const verified=[],unavailable=[];
       // Consultas secuenciales: no saturar el proveedor vial con una ráfaga
       // de matrices. Una caída parcial conserva las otras ofertas verificadas.
       for(const candidate of candidates){
+        if(automatic&&!parent.isConnected)return;
         try{verified.push({...candidate,estimate:await candidate.consult()});}
         catch(error){candidate.parent.lastElementChild.replaceChildren(node('p',error.message));unavailable.push(candidate);}
       }
@@ -86,6 +87,10 @@
       }
       for(const entry of [...verified,...unavailable])group.append(entry.parent);
     });
+    // loadBoard adjunta la tarjeta antes de iniciar la comparación, que
+    // reutiliza esas cotizaciones y evita disparar una segunda ronda.
+    if(automatic)queueMicrotask(compare.onclick);
+    return automatic;
   }
   async function photoData(input){
     const file=input?.files[0];if(!file)return null;

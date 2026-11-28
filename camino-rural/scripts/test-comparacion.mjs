@@ -15,7 +15,8 @@ class Element {
   get lastElementChild(){return this.children.at(-1);}
 }
 const node=tag=>new Element(tag);
-const env={window:{},document:{createElement:node},localStorage:{getItem:()=>''},crypto};
+const tasks=[];
+const env={window:{},document:{createElement:node},localStorage:{getItem:()=>''},crypto,queueMicrotask:task=>tasks.push(task)};
 const quotes=new Map([['costoso',180],['económico',110],['sin tarifa',null],['camino cerrado',false]]);
 env.fetch=async(url,options)=>{
   const {trip}=JSON.parse(options.body),amount=quotes.get(trip);
@@ -39,4 +40,12 @@ assert.equal(group.lastElementChild.lastElementChild.children[0].textContent,'Ca
 quotes.set('camino cerrado',70);
 await actions.children[0].onclick();
 assert.equal(group.children[0].id,'camino cerrado');
-console.log('Comparación de ofertas con precio conocido o pendiente, error parcial y reintento verificados.');
+// El chat dispara la misma comparación al montar el aviso, sin pulsar el
+// botón. Simulamos que la tarjeta sigue visible al ejecutar la microtarea.
+actions.isConnected=true;
+quotes.set('costoso',50);
+assert.equal(compareOffers(actions,group,candidates,{automatic:true}),true);
+assert.equal(tasks.length,1);
+await tasks[0]();
+assert.equal(group.children[0].id,'costoso');
+console.log('Comparación automática y manual con precio conocido o pendiente, error parcial y reintento verificados.');

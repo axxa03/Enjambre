@@ -258,6 +258,18 @@ try{
   assert.deepEqual(indexes.map(index=>weights[index-1]).sort((a,b)=>a-b),[5,6,10,15]);
   assert.equal(await draftOptions.locator('h4').count(),1,'Las páginas comparten una sola lista de propuestas');
   await driver.locator('#discard-preview').click();
+  await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
+  await driver.locator('#send').click();
+  const publishedOptions=driver.locator('#chat-matches .published-order-search');
+  await publishedOptions.getByText(/^Pedidos \d+ \+ \d+ \+ \d+ \+ \d+ ·/).waitFor();
+  assert.match(await publishedOptions.innerText(),/km del plan vigente/);
+  const tripId=await driver.evaluate(async()=>{
+    const response=await fetch('/api/notices',{headers:{'X-Notebook':localStorage.getItem('camino.notebook')}});
+    return (await response.json()).mine.find(notice=>notice.kind==='oferta').id;
+  });
+  const unauthorized=await worker.fetch(new Request(base+'/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':crypto.randomUUID()},
+    body:JSON.stringify({tripId})}),env);
+  assert.equal(unauthorized.status,404,'El agrupamiento de un viaje publicado sólo se consulta con su perfil');
 
   await neighbor.reload();
   assert.ok(await neighbor.locator('#publish').isHidden());
@@ -280,15 +292,19 @@ try{
   await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
   await driver.locator('#send').click();
   const liveEconomics=driver.locator('#chat-matches .trip-economics');
-  await driver.locator('#messages').getByText(/Estoy comprobando qué solicitudes/).waitFor();
+  await driver.locator('#messages').getByText(/Estoy comprobando qué solicitudes/).last().waitFor();
   await liveEconomics.getByRole('table').waitFor();
-  assert.equal(await liveEconomics.getByLabel('Ingreso proyectado (ARS)').inputValue(),'300');
+  await driver.waitForFunction(()=>Array.from(document.querySelectorAll('#chat-matches .trip-economics label'))
+    .some(label=>label.textContent==='Ingreso proyectado (ARS)'&&label.querySelector('input')?.value==='300'));
   assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);
   await click(driver,'Aceptar precio');
   await driver.getByLabel('Verifiqué el bulto, el encaje y las restricciones').check();
   await driver.getByLabel('Acepto transportar este contenido parcialmente declarado').check();
   await click(driver,'Confirmar traslado');
   await driver.locator('#operations h3').filter({hasText:'confirmado'}).waitFor();
+  await publishedOptions.getByText('Ingresos proyectados con los pedidos ya acordados y los nuevos compatibles.').waitFor();
+  const availableLoad=await publishedOptions.locator('ol li').allTextContents();
+  assert.deepEqual(availableLoad.map(text=>Number(text.match(/(\d+) kg/)[1])).sort((a,b)=>a-b),[5,6,15]);
   const tripPlanRequest=driver.waitForResponse(response=>response.url().startsWith(base+'/api/trip-plan?'));
   await driver.locator('#list, #chat-matches').getByRole('button',{name:'Ver ruta y horarios actuales'}).click();
   const tripPlanResponse=await tripPlanRequest;

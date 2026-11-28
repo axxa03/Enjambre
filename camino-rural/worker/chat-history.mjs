@@ -20,7 +20,7 @@ async function chatAction(request,env,action){
     const own=data.mine.filter(notice=>!kind||notice.kind===kind);
     if(!own.length)return {text:'Todavía no hay avisos propios de ese tipo. Contame qué necesitás transportar o qué viaje vas a hacer y busco para ese recorrido.'};
     const ids=new Set(own.map(notice=>notice.id));
-    const text=action.action==='combinations'?'Estoy comprobando qué solicitudes pueden viajar juntas en tus recorridos publicados.':
+    const text=action.action==='combinations'?'Estoy comprobando qué solicitudes y pedidos disponibles pueden viajar juntos en tus recorridos publicados.':
       chatMatchSummary(data.matches.filter(match=>ids.has(match.mine)),'para tus avisos publicados');
     return {text,action:'show_matches',kind};
   }
