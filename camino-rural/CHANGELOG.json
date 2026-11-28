@@ -1,4 +1,5 @@
 [
+  {"version":"0.19.1","changes":["La demo publicada valida las fichas de carga y regreso antes de mostrarlas, y entrega al modelo las fechas de hoy y mañana."]},
   {"version":"0.19.0","changes":["El chat muestra y permite gestionar los avisos propios en la misma conversación. Entiende consultas como «¿Qué pedidos tengo publicados?» y trae las fichas y su estado."]},
   {"version":"0.18.3","changes":["La revisión usa las fechas locales de hoy y mañana y vuelve a consultar a Groq si la ficha omite requisitos de carga o del regreso."]},
   {"version":"0.18.2","changes":["La revisión de avisos pide a Groq una ficha JSON y prueba el respaldo si la respuesta llega vacía, truncada o inválida."]},
