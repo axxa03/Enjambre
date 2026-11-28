@@ -531,12 +531,53 @@ function draftOfferControl(panel,draft){
   section.append(button,status,results,groups);panel.append(section);
   const trip=draft.kind==='oferta';
   let revision=0,offset=0,unverified=0,points=null,combinationUnverified=false;
+  const orders=new Map();
+  let bestGroups=[];
+  const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
+  const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
+  const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
+  function clearResults(){
+    offset=0;
+    unverified=0;
+    combinationUnverified=false;
+    orders.clear();
+    bestGroups=[];
+    results.replaceChildren();
+    groups.replaceChildren();
+  }
+  function compareGroups(verifiedGroups){
+    const ranked=new Map(bestGroups.map(group=>[group.ids.join(','),group]));
+    for(const group of verifiedGroups){
+      const amounts=group.ids.map(id=>orders.get(id)?.amount);
+      const income=amounts.every(Number.isFinite)?Math.round(amounts.reduce((sum,amount)=>sum+amount,0)*100)/100:null;
+      ranked.set(group.ids.join(','),{...group,income,reaches:income===null?null:income>=draft.minimumFee});
+    }
+    // Mantener las mejores alternativas acota las consultas con los pedidos
+    // de la página siguiente y da un orden único a todos los resultados.
+    bestGroups=[...ranked.values()].sort((a,b)=>Number(b.reaches===true)-Number(a.reaches===true)||
+      b.ids.length-a.ids.length||(b.income??-Infinity)-(a.income??-Infinity)||a.modifiedKm-b.modifiedKm||
+      a.ids.join(',').localeCompare(b.ids.join(','))).slice(0,3);
+    groups.replaceChildren();
+    if(!bestGroups.length)return;
+    const list=document.createElement('ul'),heading=document.createElement('h4');
+    heading.textContent='Combinaciones verificadas';
+    for(const group of bestGroups){
+      const item=document.createElement('li');
+      const indexes=group.ids.map(id=>orders.get(id).index).sort((a,b)=>a-b);
+      item.textContent='Pedidos '+indexes.join(' + ')+
+        ' · '+(group.income===null?'Tarifa pendiente':money.format(group.income)+' estimados')+
+        (group.reaches===null?'':group.reaches?' · Alcanza tu mínimo':' · Por debajo de tu mínimo')+
+        ' · '+distance.format(group.originalKm)+' km sin pedidos, '+distance.format(group.modifiedKm)+' km con pedidos';
+      list.append(item);
+    }
+    groups.append(heading,list);
+  }
   button.onclick=async()=>{
     if(button.disabled||section.hidden||pending!==draft)return;
     const current=revision;
     // Si falló el proveedor en alguna página, un recorrido nuevo vuelve a
     // verificar todos los candidatos y evita duplicar las filas anteriores.
-    if(offset===null){offset=0;unverified=0;combinationUnverified=false;results.replaceChildren();groups.replaceChildren();}
+    if(offset===null)clearResults();
     button.disabled=true;
     button.hidden=true;
     status.dataset.state='loading';status.textContent=trip?'Verificando pedidos compatibles…':'Verificando viajes compatibles…';
@@ -556,35 +597,25 @@ function draftOfferControl(panel,draft){
       // La paginación limita el trabajo de cada petición vial. El chat
       // consume las páginas de a una para que el usuario no tenga que pedirlas.
       do{
+        // Además de las mejores combinaciones, guardar dos pedidos livianos
+        // permite empezar un grupo nuevo aunque los anteriores ya estén llenos.
+        const singles=[...orders.values()].sort((a,b)=>a.kg-b.kg||a.extraKm-b.extraKm).slice(0,2);
+        const frontier=[...bestGroups.map(group=>group.ids),...singles.map(order=>[order.id])];
         const response=await fetch('/api/notices/preview-offers',{method:'POST',headers:{'X-Notebook':notebook,'Content-Type':'application/json'},
-          body:JSON.stringify({offset,draft:input})});
+          body:JSON.stringify({offset,draft:input,frontier})});
         const data=await response.json();
         if(current!==revision||pending!==draft)return;
         if(!response.ok)throw Error(data.error);
-        const dateTime=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
-        const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
-        const distance=new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
-        const firstIndex=results.children.length;
         for(const offer of data.offers){
+          if(offer.id&&orders.has(offer.id))continue;
           const option=document.createElement('li');
           option.textContent=offer.origin+' → '+offer.destination+(trip?' · '+offer.kg+' kg · Disponible desde ':' · Salida ')+dateTime.format(offer.starts)+
             ' · '+(offer.amount===null?offer.condition:money.format(offer.amount)+' estimados')+
             (offer.deliveryAt!=null?' · Entrega estimada '+dateTime.format(offer.deliveryAt):'')+' · Desvío '+distance.format(offer.extraKm)+' km';
           results.append(option);
+          if(offer.id)orders.set(offer.id,{...offer,index:results.children.length});
         }
-        if(data.combinations?.length){
-          const list=document.createElement('ul'),heading=document.createElement('h4');
-          heading.textContent='Combinaciones verificadas';
-          for(const combination of data.combinations){
-            const item=document.createElement('li');
-            item.textContent='Pedidos '+combination.indexes.map(index=>firstIndex+index).join(' + ')+
-              ' · '+(combination.income===null?'Tarifa pendiente':money.format(combination.income)+' estimados')+
-              (combination.reaches===null?'':combination.reaches?' · Alcanza tu mínimo':' · Por debajo de tu mínimo')+
-              ' · '+distance.format(combination.originalKm)+' km sin pedidos, '+distance.format(combination.modifiedKm)+' km con pedidos';
-            list.append(item);
-          }
-          groups.append(heading,list);
-        }
+        if(data.combinations?.length)compareGroups(data.combinations);
         offset=data.nextOffset;
         unverified+=data.unverified;
         combinationUnverified ||= data.combinationUnverified===true;
@@ -615,11 +646,7 @@ function draftOfferControl(panel,draft){
     }
     points=next;
     revision++;
-    offset=0;
-    unverified=0;
-    combinationUnverified=false;
-    results.replaceChildren();
-    groups.replaceChildren();
+    clearResults();
     status.textContent='';
     button.textContent=trip?'Consultar pedidos preliminares':'Consultar ofertas preliminares';
     section.hidden=!origin||!destination||returnTime===''||(draft.pickups??[]).slice(1).some(stop=>!stop.point);

@@ -229,12 +229,11 @@ try{
   await driver.getByText(/Gestionar aviso · publicado/).click();
   assert.equal(await driver.getByLabel('Salida de regreso (Argentina)',{exact:true}).inputValue(),'2099-01-10T11:15');
   await publish(neighbor,'Enviar caja','Vecino QA',[[-32.02,-61.01],[-32.049,-61.019]]);
-  // Los tres pedidos caben por separado. El de 45 kg impide cualquier
-  // combinación que lo incluya con los otros dos en un viaje de 50 kg.
-  // La última caja empieza más tarde y queda en la segunda página de búsqueda.
-  for(const kg of [15,45,46]){
+  // La primera página contiene 10, 15 y 45 kg. En la segunda, dos pedidos
+  // livianos amplían la mejor combinación y el de 46 kg sólo cabe solo.
+  for(const kg of [15,45,5,6,46]){
     const response=await worker.fetch(new Request(base+'/api/notices',{method:'POST',headers:{'X-Notebook':crypto.randomUUID()},
-      body:JSON.stringify({...common,start:kg===46?'2099-01-10T10:30':common.start,id:crypto.randomUUID(),alias:'Otro vecino QA',kind:'pedido',detail:'Caja adicional',
+      body:JSON.stringify({...common,start:[5,6,46].includes(kg)?'2099-01-10T10:30':common.start,id:crypto.randomUUID(),alias:'Otro vecino QA',kind:'pedido',detail:'Caja adicional',
         quantity:1,kg,lengthM:.5,widthM:.4,heightM:.3,logisticsConfirmed:true,cargo:{safety:'ordinaria',category:'general',needs:[]},
         coordinates:{origin:[-32.02,-61.01],destination:[-32.05,-61.02]}})}),env);
     assert.equal(response.status,200,await response.text());
@@ -253,7 +252,11 @@ try{
   await draftOptions.getByText(/45 kg/).waitFor();
   await draftOptions.getByText(/46 kg/).waitFor();
   await draftOptions.getByText('Combinaciones verificadas').waitFor();
-  assert.equal(await draftOptions.getByText(/^Pedidos \d+ \+ \d+ ·/).count(),1);
+  const four=await draftOptions.getByText(/^Pedidos \d+ \+ \d+ \+ \d+ \+ \d+ ·/).innerText();
+  const indexes=four.match(/^Pedidos ([\d +]+)/)[1].trim().split(' + ').map(Number);
+  const weights=(await draftOptions.locator('ol li').allTextContents()).map(text=>Number(text.match(/(\d+) kg/)[1]));
+  assert.deepEqual(indexes.map(index=>weights[index-1]).sort((a,b)=>a-b),[5,6,10,15]);
+  assert.equal(await draftOptions.locator('h4').count(),1,'Las páginas comparten una sola lista de propuestas');
   await driver.locator('#discard-preview').click();
 
   await neighbor.reload();

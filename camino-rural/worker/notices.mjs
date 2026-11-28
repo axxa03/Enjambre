@@ -4,7 +4,7 @@ import {argentinaInstant,orderStops} from './calendar.mjs';
 import {orderedCorridor} from './geography.mjs';
 import {roadRoute} from './routes.mjs';
 import {offerCapacity,positiveMeasure,readOwnedVehicle} from './vehicles.mjs';
-import {logisticsRoute,NoFeasibleRoute} from './planner.mjs';
+import {logisticsRoute,NoFeasibleRoute,RouteSearchLimit} from './planner.mjs';
 // Las sugerencias admiten desvíos más amplios que el corredor tarifario de 2 km.
 const discoveryRadiusKm=5;
 // Only corridor-level fields reach the matcher. Addresses and conversation text stay out of public results.
@@ -59,7 +59,7 @@ async function prepareTrip(env,owner,draft,starts,ends){
     vehicle,vehicleId:draft.vehicleId,loads:draft.loads,minimumFee:draft.minimumFee,returnToStart:draft.returnToStart===true}};
 }
 
-async function draftTripOrders(env,owner,draft,starts,ends,offset,policy){
+async function draftTripOrders(env,owner,draft,starts,ends,offset,frontier,policy){
   let capacity;
   try{capacity=await prepareTrip(env,owner,draft,starts,ends);}catch(error){return invalid(error.message);}
   const trip={...capacity.details,id:crypto.randomUUID(),kind:'oferta',owner,starts,ends,kg:draft.kg,volume:capacity.volume,
@@ -67,50 +67,75 @@ async function draftTripOrders(env,owner,draft,starts,ends,offset,policy){
   // A diferencia de las cotizaciones del vecino, aquí se inspeccionan pedidos
   // publicados desde un viaje provisional, sin crear reservas ni abrir plazos.
   const pageSize=3;
-  const {results}=await env.DB.prepare(`SELECT n.*,c.volume_m3 AS volume,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
+  const eligible=`SELECT n.*,c.volume_m3 AS volume,c.details FROM notices n JOIN notice_capacity c ON c.notice_id=n.id
     WHERE n.kind='pedido' AND n.owner<>? AND max(n.starts,?)<=min(n.ends,?) AND n.kg<=? AND c.volume_m3<=?
       AND NOT EXISTS(SELECT 1 FROM notice_phases p WHERE p.id=n.id AND p.phase IN ('en curso','cancelado','finalizado'))
-      AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia','finalizado'))
-    ORDER BY n.starts,n.id LIMIT ? OFFSET ?`).bind(owner,starts,ends,trip.kg,trip.volume,pageSize+1,offset).all();
+      AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.shipment=n.id AND b.state IN ('confirmado','retiro pendiente','retirado','en tránsito','incidencia','finalizado'))`;
+  const filters=[owner,starts,ends,trip.kg,trip.volume];
+  const {results}=await env.DB.prepare(eligible+' ORDER BY n.starts,n.id LIMIT ? OFFSET ?').bind(...filters,pageSize+1,offset).all();
   const origin=town(draft.origin),destination=town(draft.destination),offers=[],verified=[];
   let unverified=0;
-  for(const {details,...record} of results.slice(0,pageSize)){
+  function matchCorridor({details,...record}){
     const order={...JSON.parse(details),...record};
     const same=order.origin===origin&&order.destination===destination;
     const reverse=trip.returnToStart&&order.origin===destination&&order.destination===origin;
-    if(!same&&!reverse&&orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,discoveryRadiusKm)===null){
-      if(!trip.baseGeometry)unverified++;
-      continue;
-    }
+    if(same||reverse||orderedCorridor(trip.baseGeometry,order.pickup,order.delivery,discoveryRadiusKm)!==null)return order;
+    if(!trip.baseGeometry)unverified++;
+    return null;
+  }
+  for(const record of results.slice(0,pageSize)){
+    const order=matchCorridor(record);
+    if(!order)continue;
     try{
       const quote=await previewTripQuote(env.DB,env,trip,order,policy);
-      offers.push({...quote,origin:order.origin,destination:order.destination,starts:order.starts,kg:order.kg});
-      verified.push({order,quote,index:offers.length});
+      offers.push({...quote,id:order.id,origin:order.origin,destination:order.destination,starts:order.starts,kg:order.kg});
+      verified.push(order);
     }catch(error){if(!(error instanceof NoFeasibleRoute)&&!(error instanceof IncompatibleOffer))unverified++;}
   }
-  // Se explora cada conjunto de la página (máximo tres pedidos). El plan
-  // individual no prueba que los pedidos entren juntos ni conserven su horario.
-  const combinations=[];
-  let combinationUnverified=false;
-  for(let mask=1;mask<1<<verified.length;mask++){
-    const group=verified.filter((_,index)=>mask&(1<<index));
-    if(group.length<2)continue;
-    // selectCompartment considera ocupación simultánea. Probar las posibles
-    // asignaciones evita descartar un conjunto por haber elegido un sector
-    // demasiado grande para el primer bulto.
-    if(!canAssignDraftOrders(trip,group.map(({order})=>order),[],policy))continue;
-    try{
-      const route=await logisticsRoute(trip,group.map(({order})=>order),env);
-      const known=group.every(({quote})=>Number.isFinite(quote.amount));
-      const income=known?Math.round(group.reduce((sum,{quote})=>sum+quote.amount,0)*100)/100:null;
-      combinations.push({indexes:group.map(({index})=>index),income,reaches:income===null?null:income>=trip.minimumFee,
-        originalKm:route.originalMeters/1000,modifiedKm:route.modifiedMeters/1000});
-    }catch(error){if(!(error instanceof NoFeasibleRoute))combinationUnverified=true;}
+  const previous=new Map();
+  if(verified.length&&frontier.length){
+    // El navegador envía referencias, sin precios ni datos de carga. Cada
+    // pedido anterior vuelve a pasar los filtros de disponibilidad y corredor.
+    const {results:prior}=await env.DB.prepare(eligible+' AND n.id IN (SELECT value FROM json_each(?))')
+      .bind(...filters,JSON.stringify([...new Set(frontier.flat())])).all();
+    for(const record of prior){
+      const order=matchCorridor(record);
+      if(order)previous.set(order.id,order);
+    }
   }
-  combinations.sort((a,b)=>Number(b.reaches===true)-Number(a.reaches===true)||b.indexes.length-a.indexes.length||
-    (b.income??-Infinity)-(a.income??-Infinity)||a.modifiedKm-b.modifiedKm);
+  const seeds=[[],...frontier.filter(ids=>ids.every(id=>previous.has(id))).map(ids=>ids.map(id=>previous.get(id)))];
+  const combinations=[],tried=new Set(),matrices=new Map();
+  let combinationUnverified=false,providerUnavailable=false;
+  // La página limita nuevas cotizaciones, no el grupo. Así se pueden ampliar
+  // combinaciones previas sin enumerar el conjunto potencia de toda la base.
+  for(const seed of seeds){
+    for(let mask=1;mask<1<<verified.length;mask++){
+      const group=[...seed,...verified.filter((order,index)=>mask&(1<<index)&&!seed.some(item=>item.id===order.id))];
+      if(group.length<2||group.length===seed.length)continue;
+      const ids=group.map(order=>order.id).sort();
+      const key=ids.join(',');
+      if(tried.has(key))continue;
+      tried.add(key);
+      if(group.reduce((sum,order)=>sum+order.kg,0)>trip.kg||group.reduce((sum,order)=>sum+order.volume,0)>trip.volume)continue;
+      if(group.length>draftGroupMax){combinationUnverified=true;continue;}
+      // Las asignaciones alternativas evitan descartar un conjunto por haber
+      // usado para su primer bulto el único sector donde cabe el siguiente.
+      if(!canAssignDraftOrders(trip,group,[],policy))continue;
+      try{
+        const route=await logisticsRoute(trip,group,env,matrices);
+        combinations.push({ids,originalKm:route.originalMeters/1000,modifiedKm:route.modifiedMeters/1000});
+      }catch(error){
+        if(error instanceof NoFeasibleRoute)continue;
+        combinationUnverified=true;
+        if(!(error instanceof RouteSearchLimit)){providerUnavailable=true;break;}
+      }
+    }
+    if(providerUnavailable)break;
+  }
   return Response.json({offers,combinations,combinationUnverified,unverified,nextOffset:results.length>pageSize?offset+pageSize:null},{headers:{'Cache-Control':'no-store'}});
 }
+
+const draftGroupMax=32;
 
 function canAssignDraftOrders(trip,orders,loads,policy){
   if(!orders.length)return true;
@@ -129,14 +154,20 @@ async function draftOffers(request,env,owner){
   if(request.method!=='POST')return invalid('Método no admitido.',405);
   let input;
   try{input=await request.json();}catch{return invalid('El borrador no contiene JSON válido.');}
-  const n=input?.draft,offset=input?.offset??0;
+  const n=input?.draft,offset=input?.offset??0,frontier=input?.frontier??[];
   if(!['pedido','oferta'].includes(n?.kind)||!Number.isSafeInteger(offset)||offset<0||![n.origin,n.destination].every(v=>typeof v==='string'&&v.trim()&&v.length<=250)||
       !validPoint(n.coordinates?.origin)||!validPoint(n.coordinates?.destination))return invalid('Revisá el origen y el destino del borrador.');
   const starts=argentinaInstant(n.start),ends=argentinaInstant(n.end),now=Date.now();
   if(!Number.isFinite(starts)||!Number.isFinite(ends)||starts>ends||ends<now)return invalid('Revisá la ventana horaria del pedido.');
   await ensureBookings(env.DB);
   const policy=await currentPolicy(env.DB);
-  if(n.kind==='oferta')return draftTripOrders(env,owner,n,starts,ends,offset,policy);
+  if(n.kind==='oferta'){
+    const uuid=/^[a-f0-9-]{36}$/;
+    if(!Array.isArray(frontier)||frontier.length>5||frontier.some(group=>!Array.isArray(group)||!group.length||
+      group.length>draftGroupMax||new Set(group).size!==group.length||group.some(id=>typeof id!=='string'||!uuid.test(id))))
+      return invalid('El grupo de pedidos para comparar no es válido.');
+    return draftTripOrders(env,owner,n,starts,ends,offset,frontier,policy);
+  }
   let capacity;
   try{capacity=orderCapacity(n,policy,true);}catch(error){return invalid(error.message);}
   const order={...capacity.details,kind:'pedido',id:crypto.randomUUID(),owner,starts,ends,kg:capacity.kg,volume:capacity.volume,

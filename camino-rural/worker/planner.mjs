@@ -61,7 +61,7 @@ export function planStops(base,orders,matrix,start,end){
   return route;
 }
 
-export async function logisticsRoute(trip,orders,env){
+export async function logisticsRoute(trip,orders,env,matrices){
   const coords=[],index=new Map();
   function stop(point,label,extra={}){
     const key=point.join(',');
@@ -77,9 +77,15 @@ export async function logisticsRoute(trip,orders,env){
   const provider=(env.OSRM_BASE_URL||'https://router.project-osrm.org').replace(/\/$/,'');
   const positions=coords.map(([lat,lon])=>lon+','+lat).join(';');
   const radiuses=coords.map(()=>75).join(';');
-  let matrix;
-  try{matrix=await fetchRoadData(provider+'/table/v1/driving/'+positions+'?annotations=duration,distance&radiuses='+radiuses,'matriz');}
-  catch{throw Error('El proveedor vial no pudo verificar distancias y horarios.');}
+  const url=provider+'/table/v1/driving/'+positions+'?annotations=duration,distance&radiuses='+radiuses;
+  let matrix=matrices?.get(url);
+  // Las variantes con los mismos puntos pueden compartir una matriz durante
+  // la petición. Cada variante comprueba sus ventanas por separado.
+  if(!matrix){
+    try{matrix=await fetchRoadData(url,'matriz');}
+    catch{throw Error('El proveedor vial no pudo verificar distancias y horarios.');}
+    matrices?.set(url,matrix);
+  }
   if(matrix.code!=='Ok'||!matrix.distances||!matrix.durations)throw Error('Faltan distancias o tiempos verificados por caminos.');
   const original=planStops(base,[],matrix,trip.starts,trip.ends);
   const existing=planStops(base,grouped.slice(0,-1),matrix,trip.starts,trip.ends);
