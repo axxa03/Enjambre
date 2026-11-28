@@ -33,6 +33,14 @@ try{
   assert.match(rules,/urgencia de la demo es Normal/);
   assert.doesNotMatch(rules,/siguen pendientes/);
   const preview=await run([completion('{}')],'/api/preview');
+  assert.equal(preview.data.reasoning_effort,'low');
+  assert.deepEqual(preview.calls[0].response_format,{type:'json_object'});
+  const recovered=await run([completion('Ficha truncada','length'),completion('{"missing":"¿Cuánto pesa?"}')],'/api/preview');
+  assert.equal(recovered.data.model,fallback);
+  assert.equal(recovered.calls[1].include_reasoning,false);
+  assert.equal(recovered.calls[1].reasoning_format,undefined);
+  const malformed=await run([completion('Viene en una caja'),completion('[]')],'/api/preview');
+  assert.equal(malformed.status,502);
   const extraction=preview.calls[0].messages[0].content;
   for(const prompt of [rules,extraction]){
     assert.match(prompt,/salida y el destino personal del viajante/);
@@ -51,7 +59,7 @@ try{
   assert.equal(result.status,502);assert.equal(result.calls.length,2);
   assert.equal(result.data.model,undefined);
   for(const status of [401,403,429]){
-    result=await run([new Response('',{status}),completion('Con respaldo')],'/api/preview','backup-test');
+    result=await run([new Response('',{status}),completion('{"kind":"pedido"}')],'/api/preview','backup-test');
     assert.equal(result.status,200);
     assert.deepEqual(result.calls.map(call=>[call.model,call.authorization]),[
       [primary,'Bearer test'],[primary,'Bearer backup-test'],

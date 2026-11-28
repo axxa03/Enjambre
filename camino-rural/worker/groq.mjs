@@ -46,6 +46,10 @@ export async function groq(request,env,path){
   let connection;
   try{connection=aiConnection(env,path==='/api/voz');}catch(e){return error(e.message,503);}
   const headers={};
+  const preview=path==='/api/preview';
+  // La extracción compite con el razonamiento por el mismo presupuesto.
+  // Usar esfuerzo bajo en la ficha deja espacio para devolver el JSON completo.
+  const effort=preview?'low':'high';
   let endpoint,body;
   try{
     if(path!=='/api/voz'){
@@ -55,7 +59,7 @@ export async function groq(request,env,path){
       // Budget includes reasoning. The previous 1200-token cap could end before
       // a high-effort model produced its final answer. 4096 leaves room for input
       // within the free tier token window. Never send UI metadata upstream.
-      body={...(connection.groq?{reasoning_effort:'high',reasoning_format:'hidden',max_completion_tokens:4096}:{}),messages:[{role:'system',content:path==='/api/preview'?previewInstructions():assistantInstructions+' Hoy en Argentina es '+new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date())+'.'},...messages.map(({role,content})=>({role,content}))]};
+      body={...(connection.groq?{reasoning_effort:effort,max_completion_tokens:4096,...(preview?{response_format:{type:'json_object'}}:{})}:{}),messages:[{role:'system',content:preview?previewInstructions():assistantInstructions+' Hoy en Argentina es '+new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date())+'.'},...messages.map(({role,content})=>({role,content}))]};
     }else{
       const file=(await request.formData()).get('file');
       if(!(file instanceof Blob)||file.size===0||file.size>8000000)return error('Usá un audio de hasta 8 MB.',400);
@@ -77,7 +81,9 @@ export async function groq(request,env,path){
       try{
         // Workers rechaza el modo "error". Con "manual", un 3xx se trata como
         // fallo HTTP y la clave y el cuerpo permanecen en el destino configurado.
-        const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model}):body,signal:AbortSignal.timeout(45000)});
+        // GPT-OSS y Qwen usan parámetros diferentes para ocultar el razonamiento.
+        const reasoning=connection.groq?(model.startsWith('openai/')?{include_reasoning:false}:{reasoning_format:'hidden'}):{};
+        const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model,...reasoning}):body,signal:AbortSignal.timeout(45000)});
         if(!r.ok){
           failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
           // Una credencial rechazada no sirve para otro modelo. Ante cuota,
@@ -88,7 +94,18 @@ export async function groq(request,env,path){
         const data=await r.json();const choice=data.choices?.[0];
         const text=data.text??choice?.message?.content;
         // A truncated answer is not a successful chat turn or a usable notice preview.
-        if(typeof text==='string'&&text.trim()&&choice?.finish_reason!=='length')return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?'high':undefined});
+        if(typeof text==='string'&&text.trim()&&choice?.finish_reason!=='length'){
+          if(preview){
+            try{
+              const ficha=JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/gi,''));
+              if(!ficha||Array.isArray(ficha)||typeof ficha!=='object')throw Error('Ficha inválida');
+            }catch{
+              failure='La ficha llegó en un formato inválido. Intentá nuevamente.';
+              continue;
+            }
+          }
+          return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?effort:undefined});
+        }
         failure='La respuesta llegó vacía o incompleta. Intentá nuevamente.';
       }catch{failure='No se pudo conectar con el proveedor.';}
     }
