@@ -9,6 +9,13 @@ export const demoPolicy={
   perKg:0,perM3:0,occupationFee:0,minimum:0,surcharge:0,loadConsumptionFactor:0,
   urgency:{Normal:1},negotiationMinutes:20,corridorKm:2,jurisdictions:[],prohibitedCargo:[]
 };
+function validReferenceDate(date){
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
+  const time=Date.parse(date+'T00:00:00Z');
+  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===date;
+}
+const argentinaDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'});
+
 export function validatePolicy(p){
   const amount=v=>Number.isFinite(v)&&v>=0;
   const map=(v,test)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([k,value])=>k.trim()&&test(value));
@@ -28,23 +35,41 @@ export function validatePolicy(p){
       (ref.scope!=='ejemplo'||ref.date!=null)&&!/^\d{4}-\d{2}-\d{2}$/.test(ref.date)||ref.manual!==true)throw Error('Revisá fuente, fecha y alcance del combustible.');
     refs[fuel]={...ref,fuel,price};
   }
-  for(const ref of Object.values(refs)){
-    if(ref.date!=null){
-      const time=Date.parse(ref.date+'T00:00:00Z');
-      if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==ref.date)throw Error('Fecha de combustible inválida.');
+  if(Object.values(refs).some(ref=>ref.date!=null&&!validReferenceDate(ref.date)))throw Error('Fecha de combustible inválida.');
+  const regionalFuelReferences=p.regionalFuelReferences??[];
+  if(!Array.isArray(regionalFuelReferences))throw Error('Cargá las referencias regionales como una lista.');
+  for(const ref of regionalFuelReferences){
+    if(!ref||!Object.hasOwn(refs,ref.fuel)||!amount(ref.price)||ref.price===0||
+      typeof ref.region!=='string'||!ref.region.trim()||typeof ref.source!=='string'||!ref.source.trim()||
+      !validReferenceDate(ref.date)||!Array.isArray(ref.bounds)||ref.bounds.length!==4||!ref.bounds.every(Number.isFinite)){
+      throw Error('Revisá región, combustible, precio, fuente, fecha y coordenadas de la referencia regional.');
     }
+    const [south,west,north,east]=ref.bounds;
+    if(south< -90||north>90||west< -180||east>180||south>=north||west>=east)throw Error('Los límites de la región son inválidos.');
   }
   if(!map(p.restrictionFees??{},amount))throw Error('Recargos por restricción inválidos.');
-  return {...p,fuelReferences:refs,restrictionFees:p.restrictionFees??{},corridorKm:2,negotiationMinutes:20,prohibitedCargo:p.prohibitedCargo??[]};
+  return {...p,fuelReferences:refs,regionalFuelReferences,restrictionFees:p.restrictionFees??{},corridorKm:2,negotiationMinutes:20,prohibitedCargo:p.prohibitedCargo??[]};
 }
-export function configuredFuelReference(vehicle,policy){
+export function configuredFuelReference(vehicle,policy,trip){
   const fuel=Object.keys(policy.fuelPrices).find(key=>key.toLowerCase()===vehicle.fuel.trim().toLowerCase());
   if(!fuel)return null;
+  const [lat,lon]=Array.isArray(trip?.tripStart)?trip.tripStart:[];
+  if(Number.isFinite(lat)&&Number.isFinite(lon)&&Number.isFinite(trip?.starts)&&Math.abs(trip.starts)<=8.64e15){
+    const date=argentinaDate.format(trip.starts);
+    let regional;
+    // El origen define la referencia del viaje completo. En zonas superpuestas
+    // gana la fecha vigente más reciente y, a igual fecha, el orden administrativo.
+    for(const ref of policy.regionalFuelReferences??[]){
+      const [south,west,north,east]=ref.bounds;
+      if(ref.fuel===fuel&&ref.date<=date&&lat>=south&&lat<=north&&lon>=west&&lon<=east&&(!regional||ref.date>regional.date))regional=ref;
+    }
+    if(regional)return {...regional,scope:'local',manual:true};
+  }
   const price=policy.fuelPrices[fuel];
   return {...(policy.fuelReferences?.[fuel]??{scope:'ejemplo',source:'Demo Enjambre Rural',date:null,manual:true}),fuel,price};
 }
 export function transportQuote(trip,order,route,policy){
-  const fuelReference=configuredFuelReference(trip.vehicle,policy);
+  const fuelReference=configuredFuelReference(trip.vehicle,policy,trip);
   if(!fuelReference)return {amount:null,condition:'Falta configurar el precio por litro de '+trip.vehicle.fuel+'.'};
   const occupation=Math.max(order.kg/trip.vehicle.maxKg,order.volume/trip.vehicle.volumeM3);
   const perKm=trip.vehicle.litersPer100Km/100*fuelReference.price;

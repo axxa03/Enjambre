@@ -49,6 +49,18 @@ const configured=transportQuote({...trip,vehicle:{...trip.vehicle,restrictions:[
 assert.equal(configured.amount,15100);
 assert.equal(configured.fuelReference.scope,'promedio nacional');
 const noDetour={originalMeters:100000,inside:0,outside:0,delivery:0};
+const armstrongRef={region:'Armstrong',fuel:'gasoil',price:1800,source:'Referencia de prueba',date:'2026-11-28',bounds:[-33,-62,-32,-61]};
+const regionalPolicy=validatePolicy({...rate,regionalFuelReferences:[
+  armstrongRef,{...armstrongRef,price:2000,date:'2026-11-29'}
+]});
+const regionalQuote=(starts,tripStart=[-32.78,-61.6])=>transportQuote({...trip,starts,tripStart},order,noDetour,regionalPolicy);
+// Las tres de la mañana UTC marcan el cambio de fecha en Armstrong.
+assert.equal(regionalQuote(Date.parse('2026-11-29T02:59:59Z')).amount,18000);
+assert.equal(regionalQuote(Date.parse('2026-11-29T03:00:00Z')).amount,20000);
+assert.equal(regionalQuote(Date.parse('2026-11-29T03:00:00Z'),[-31,-61.6]).amount,10000);
+assert.equal(regionalQuote(undefined).amount,10000);
+assert.throws(()=>validatePolicy({...rate,regionalFuelReferences:[{...armstrongRef,date:'2026-11-31'}]}));
+assert.throws(()=>validatePolicy({...rate,regionalFuelReferences:[{...armstrongRef,bounds:[-32,-62,-33,-61]}]}));
 const floor=validatePolicy({...rate,minimum:11000});
 const belowFloor=transportQuote({...trip,minimumFee:25000},order,noDetour,floor);
 assert.equal(belowFloor.amount,11000);

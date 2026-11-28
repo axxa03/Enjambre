@@ -38,6 +38,12 @@ Abrí [Caminos y alertas](http://127.0.0.1:4187/caminos) desde el menú de Enjam
 
 El chat principal abre el reporte de caminos con tu mensaje inicial y muestra alertas relevantes junto a tus operaciones. La sección **Demostración en Armstrong** reproduce un escenario ficticio en el navegador sin requerir credenciales.
 
+### Referencias de combustible
+
+En **Administración → Configuración logística y tarifaria**, la lista opcional `regionalFuelReferences` permite cargar precios por zona y fecha de vigencia. Cada entrada incluye `region`, `fuel` (una clave de `fuelPrices`), `price` en pesos por litro, `source`, `date` (AAAA-MM-DD) y `bounds` (sur, oeste, norte y este en grados decimales).
+
+Si el origen del viaje está dentro de varias zonas, se aplica la referencia vigente más reciente a la fecha argentina de salida. A igual fecha, se aplica la primera entrada de la lista. Si faltan datos del viaje o no hay una referencia aplicable, se usa el precio general del combustible. Las referencias se cargan manualmente desde una sesión administrativa.
+
 El [panel de alertas](http://127.0.0.1:4187/admin/caminos) requiere que el operador configure `LOGISTICS_ADMIN_TOKEN` en el entorno del servidor. El [simulador económico interno](http://127.0.0.1:4187/admin) usa la misma clave. El mapa usa Leaflet y OpenStreetMap. Buscar direcciones o verificar la geometría de rutas requiere acceso al proveedor externo. El audio requiere Groq.
 
 ### Probar el chat y el dictado

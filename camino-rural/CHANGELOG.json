@@ -1,4 +1,5 @@
 [
+  {"version":"0.21.2","changes":["Permite cargar referencias regionales de combustible en administración. El motor elige la referencia vigente para el origen y la fecha de salida del viaje."]},
   {"version":"0.21.1","changes":["Agrega un mapa de operaciones para perfiles con un recorrido vigente. Permite filtrar viajes, pedidos, retiros y entregas, y alertas relacionadas."]},
   {"version":"0.21.0","changes":["Integra los reportes y alertas viales relevantes con el chat y las operaciones del perfil.","Agrega una demostración reproducible de viajes, coincidencias y alertas en Armstrong.","Mueve el simulador económico a administración y simplifica las cotizaciones públicas."]},
   {"version":"0.20.3","changes":["Abrir otro chat o cerrar una pestaña mientras se prepara la base ya no bloquea la carga de avisos, coincidencias y alertas."]},

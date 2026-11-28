@@ -45,7 +45,7 @@ export async function combinationsApi(request,env,adminEconomics=false){
       catch{/* El resto de la sugerencia sigue disponible. */}
     }
     const vehicle=trip.vehicle;
-    const reference=vehicle?configuredFuelReference(vehicle,policy):null;
+    const reference=vehicle?configuredFuelReference(vehicle,policy,trip):null;
     result.economics=sharedRoute&&vehicle?{
       originalKm:sharedRoute.originalMeters/1000,modifiedKm:sharedRoute.modifiedMeters/1000,income:projected,
       vehicle:{label:vehicle.name||[vehicle.brand,vehicle.model].join(' '),fuel:vehicle.fuel,
