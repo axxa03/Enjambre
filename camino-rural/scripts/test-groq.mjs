@@ -7,15 +7,15 @@ const originalFetch=globalThis.fetch;
 const primary='qwen/qwen3.8-27b', fallback='openai/gpt-oss-120b';
 const request=()=>new Request('https://demo/api/chat',{method:'POST',body:JSON.stringify([{role:'user',content:'Hola',model:'untrusted-ui-metadata'}])});
 const completion=(text,finish_reason='stop')=>Response.json({choices:[{message:{content:text},finish_reason}]});
-async function run(responses,path='/api/chat'){
+async function run(responses,path='/api/chat',backup){
   const calls=[];
   globalThis.fetch=async(url,options)=>{
     // Workers throws before sending a request with redirect: 'error'.
     if(options.redirect!=='manual')throw new TypeError('Unsupported redirect mode');
-    calls.push(JSON.parse(options.body));
+    calls.push({...JSON.parse(options.body),authorization:options.headers.Authorization});
     const next=responses.shift();if(next instanceof Error)throw next;return next;
   };
-  const response=await groq(request(),{GROQ_API_KEY:'test'},path);
+  const response=await groq(request(),{GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:backup},path);
   return {status:response.status,data:await response.json(),calls};
 }
 try{
@@ -48,6 +48,27 @@ try{
   result=await run([new Response('',{status:429}),new Response('',{status:429})]);
   assert.equal(result.status,502);assert.equal(result.calls.length,2);
   assert.equal(result.data.model,undefined);
+  for(const status of [401,403,429]){
+    result=await run([new Response('',{status}),completion('Con respaldo')],'/api/preview','backup-test');
+    assert.equal(result.status,200);
+    assert.deepEqual(result.calls.map(call=>[call.model,call.authorization]),[
+      [primary,'Bearer test'],[primary,'Bearer backup-test'],
+    ]);
+  }
+  result=await run([completion('Con principal')],'/api/chat','backup-test');
+  assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer test']);
+  const voiceCalls=[];
+  globalThis.fetch=async(url,options)=>{
+    assert.equal(url,'https://api.groq.com/openai/v1/audio/transcriptions');
+    assert.equal(await options.body.get('file').text(),'voz de prueba');
+    voiceCalls.push(options.headers.Authorization);
+    return voiceCalls.length===1?new Response('',{status:429}):Response.json({text:'Armstrong'});
+  };
+  const voice=new FormData();
+  voice.append('file',new Blob(['voz de prueba']),'voz.webm');
+  const voiceResponse=await groq(new Request('https://demo/api/voz',{method:'POST',body:voice}),{GROQ_API_KEY:'test',GROQ_API_KEY_BACKUP:'backup-test'},'/api/voz');
+  assert.equal((await voiceResponse.json()).text,'Armstrong');
+  assert.deepEqual(voiceCalls,['Bearer test','Bearer backup-test']);
   const env={GROQ_API_KEY:'default',AI_CHAT_BASE_URL:'https://chat.example/v1/',AI_CHAT_API_KEY:'chat-test',AI_CHAT_MODEL:'texto',
     AI_AUDIO_BASE_URL:'https://voice.example/v1',AI_AUDIO_API_KEY:'voice-test',AI_AUDIO_MODEL:'dictado'};
   const calls=[];

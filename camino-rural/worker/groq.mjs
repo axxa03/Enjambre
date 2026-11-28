@@ -29,21 +29,22 @@ function aiConnection(env,audio){
   const prefix=audio?'AI_AUDIO_':'AI_CHAT_';
   const settings=['BASE_URL','API_KEY','MODEL'].map(suffix=>env[prefix+suffix]);
   if(settings.every(value=>value===undefined)){
-    if(!env.GROQ_API_KEY)throw Error('Falta configurar el proveedor de '+(audio?'voz.':'texto.'));
-    return {base:'https://api.groq.com/openai/v1',key:env.GROQ_API_KEY,models:audio?['whisper-large-v3-turbo']:CHAT_MODELS,groq:true};
+    const keys=[...new Set([env.GROQ_API_KEY,env.GROQ_API_KEY_BACKUP].map(key=>key?.trim()).filter(Boolean))];
+    if(!keys.length)throw Error('Falta configurar el proveedor de '+(audio?'voz.':'texto.'));
+    return {base:'https://api.groq.com/openai/v1',keys,models:audio?['whisper-large-v3-turbo']:CHAT_MODELS,groq:true};
   }
   const [base,key,model]=settings;
   let url;
   try{url=new URL(base);}catch{}
   if(!url||url.protocol!=='https:'||url.username||url.password||url.search||url.hash||!key?.trim()||!model?.trim())
     throw Error('Revisá la URL HTTPS, el modelo y la clave del proveedor de '+(audio?'voz.':'texto.'));
-  return {base:url.href.replace(/\/+$/,''),key,models:[model.trim()],groq:false};
+  return {base:url.href.replace(/\/+$/,''),keys:[key],models:[model.trim()],groq:false};
 }
 export async function groq(request,env,path){
   if(request.method!=='POST')return error('Usá POST.',405);
   let connection;
   try{connection=aiConnection(env,path==='/api/voz');}catch(e){return error(e.message,503);}
-  const headers={Authorization:'Bearer '+connection.key};
+  const headers={};
   let endpoint,body;
   try{
     if(path!=='/api/voz'){
@@ -62,26 +63,31 @@ export async function groq(request,env,path){
     }
   }catch{return error('No se pudo leer el mensaje o audio.',400);}
   // Audio stays on Whisper. Chat and notice extraction share the same cascade.
-  // One bounded attempt per model avoids multiplying latency and burning quota.
+  // Se prueba cada combinación como máximo una vez. Aprender de un fallo
+  // en una solicitud no cambia qué clave se prueba primero en la siguiente.
   const models=connection.models;
   let failure='No se pudo conectar con el proveedor.';
-  for(const model of models){
-    try{
-      // Workers rechaza el modo "error". Con "manual", un 3xx se trata como
-      // fallo HTTP y la clave y el cuerpo permanecen en el destino configurado.
-      const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers,body:endpoint==='chat/completions'?JSON.stringify({...body,model}):body,signal:AbortSignal.timeout(45000)});
-      if(!r.ok){
-        failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
-        // Invalid credentials affect both models; another request cannot fix them.
-        if(r.status===401||r.status===403)return error(failure,502);
-        continue;
-      }
-      const data=await r.json();const choice=data.choices?.[0];
-      const text=data.text??choice?.message?.content;
-      // A truncated answer is not a successful chat turn or a usable notice preview.
-      if(typeof text==='string'&&text.trim()&&choice?.finish_reason!=='length')return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?'high':undefined});
-      failure='La respuesta llegó vacía o incompleta. Intentá nuevamente.';
-    }catch{failure='No se pudo conectar con el proveedor.';}
+  for(const [index,key] of connection.keys.entries()){
+    headers.Authorization='Bearer '+key;
+    for(const model of models){
+      try{
+        // Workers rechaza el modo "error". Con "manual", un 3xx se trata como
+        // fallo HTTP y la clave y el cuerpo permanecen en el destino configurado.
+        const r=await fetch(connection.base+'/'+endpoint,{method:'POST',redirect:'manual',headers:{...headers},body:endpoint==='chat/completions'?JSON.stringify({...body,model}):body,signal:AbortSignal.timeout(45000)});
+        if(!r.ok){
+          failure=r.status===429?'El proveedor alcanzó su límite temporal. Intentá más tarde.':'El proveedor rechazó la solicitud ('+r.status+').';
+          // Una credencial rechazada no sirve para otro modelo. Ante cuota,
+          // priorizá el respaldo si existe y conservá la cascada si es la última clave.
+          if(r.status===401||r.status===403||(r.status===429&&index+1<connection.keys.length))break;
+          continue;
+        }
+        const data=await r.json();const choice=data.choices?.[0];
+        const text=data.text??choice?.message?.content;
+        // A truncated answer is not a successful chat turn or a usable notice preview.
+        if(typeof text==='string'&&text.trim()&&choice?.finish_reason!=='length')return Response.json({text,model,reasoning_effort:connection.groq&&endpoint==='chat/completions'?'high':undefined});
+        failure='La respuesta llegó vacía o incompleta. Intentá nuevamente.';
+      }catch{failure='No se pudo conectar con el proveedor.';}
+    }
   }
   return error(failure,502);
 }

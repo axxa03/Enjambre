@@ -108,3 +108,5 @@ El plazo empieza al crear la propuesta. El vecino puede solicitar un turno mayor
 La propuesta de reprogramación conserva los horarios que el viajante mostró al vecino. Si la alternativa cambia antes de aceptar, el pedido original sigue en incidencia y el viajante debe volver a proponer el cambio. Si el vecino solicita un turno mayor, la nueva solicitud conserva ese pedido de plazo hasta que el viajante lo acepte. Una edición de horarios invalida las cotizaciones todavía sin seleccionar. Las solicitudes con precio acordado vuelven a validar capacidad y tiempos viales al confirmar.
 
 Las coincidencias y las ofertas preliminares admiten retiros y entregas hasta 5 km de la ruta base. La cotización conserva el umbral tarifario de 2 km para el retiro.
+
+El secreto opcional GROQ_API_KEY_BACKUP habilita una segunda clave para chat, revisión y dictado con Groq. Cada solicitud empieza con GROQ_API_KEY. Ante un rechazo de credencial o un límite de uso, se prueba la segunda clave inmediatamente. Ante otros fallos, primero se agotan los modelos de la principal. Las dos claves pueden compartir cuota si pertenecen a la misma organización.
