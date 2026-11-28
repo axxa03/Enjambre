@@ -11,6 +11,8 @@ async function chatIdentity(request){
 // Las acciones del modelo son solicitudes de lectura o revisión. La credencial
 // viene de la petición real y ninguna acción de chat autoriza publicar ni reservar.
 async function chatAction(request,env,action){
+  if(action?.action==='road_report')return {text:'Abro el reporte de caminos para que puedas revisarlo.',action:'road_report'};
+  if(action?.action==='road_context')return {text:'Acá están las alertas para tus zonas y traslados.',action:'road_context'};
   if(action?.action==='review')return {text:'Abro la ficha para que revises el aviso acá en el chat.',action:'review'};
   if(['notices','matches','combinations'].includes(action?.action)){
     const response=await notices(new Request(request.url,{headers:request.headers}),env);

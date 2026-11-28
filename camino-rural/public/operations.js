@@ -31,8 +31,6 @@
     for(const condition of estimate.conditions)controls.append(node('small',condition+' '));
     const wait=field(controls,'Plazo de respuesta (minutos)','number');wait.min='20';wait.value='20';
     const amount=field(controls,'Mi propuesta de transporte ($, opcional)','number');amount.min='0';amount.step='0.01';
-    const ref=estimate.quote.fuelReference;
-    if(ref)controls.append(node('p','Base $'+estimate.quote.base.toFixed(2)+' · Adicional por caminos $'+estimate.quote.additional.toFixed(2)+' · '+ref.fuel+' $'+ref.price+'/l · '+ref.scope+' · '+ref.source+' · '+(ref.date??'fecha sin registrar')));
     button(controls,'Rechazar oferta',async()=>{await api({action:'descartar',...ids,waitMinutes:20});await reloadNotices();});
     button(controls,'Aceptar oferta',async()=>{await api({action:'seleccionar',...ids,expectedAmount:estimate.quote.amount,waitMinutes:Number(wait.value)});await reloadNotices();});
     button(controls,'Enviar contraoferta',async()=>{
@@ -119,16 +117,12 @@
               suggestion.append(node('p','Si se aceptan juntos: $'+data.projected+' en total · '+(data.reaches?'Alcanza el mínimo':'Por debajo del mínimo')));
               const list=node('ul');for(const item of data.items)list.append(node('li',item.label+' · $'+item.amount+' · '+item.state));suggestion.append(list);
             }else suggestion.append(node('p','Sin combinación de solicitudes pendientes con capacidad y recorrido verificados.'));
-            if(data.economics){
-              const {renderTripEconomics}=await import('/trip-economics.js');
-              renderTripEconomics(suggestion,data.economics);
-            }else suggestion.append(node('p','La comparación necesita una ruta verificada. Podés reintentar o usar el simulador con tus distancias.'));
           }
           function compare(){
             // El control y la búsqueda automática comparten la consulta en curso.
             return inFlight??=(renderCombination().finally(()=>{inFlight=null;}));
           }
-          button(panel,'Combinar solicitudes y comparar costos',compare);
+          button(panel,'Combinar solicitudes',compare);
           if(combine){
             parent.append(suggestion);
             suggestion.append(node('p','Comparando solicitudes para este viaje…'));

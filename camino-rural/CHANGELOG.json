@@ -1,4 +1,5 @@
 [
+  {"version":"0.21.0","changes":["Integra los reportes y alertas viales relevantes con el chat y las operaciones del perfil.","Agrega una demostración reproducible de viajes, coincidencias y alertas en Armstrong.","Mueve el simulador económico a administración y simplifica las cotizaciones públicas."]},
   {"version":"0.20.3","changes":["Abrir otro chat o cerrar una pestaña mientras se prepara la base ya no bloquea la carga de avisos, coincidencias y alertas."]},
   {"version":"0.20.2","changes":["El chat de caminos diferencia reportes escritos como «hay un camión parado» de consultas, interpreta expresiones habituales y recoge varios datos de una sola respuesta.","El chat reconoce coordenadas de inicio y fin de un tramo y permite confirmar la publicación por mensaje después de mostrar la ficha.","Agrega 20 escenarios automatizados de publicación conversacional con persistencia."]},
   {"version":"0.20.1","changes":["La revisión de una oferta usa el perfil del navegador para validar la ficha del vehículo que ya está registrado."]},

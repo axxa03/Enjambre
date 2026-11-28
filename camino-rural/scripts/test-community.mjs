@@ -54,7 +54,16 @@ await api({},duplicate,neighbor,false,409);
 const merged=await api({}, {...duplicate,associate:id},neighbor);
 assert.equal(merged.id,id);
 assert.equal(merged.status,'Corroborado por la comunidad');
-assert.equal((await api({id})).history.length,1);
+const openDetail=await api({id});
+assert.equal(openDetail.history.length,1);
+assert.equal(openDetail.photo,undefined);
+assert.equal(openDetail.history[0].note,undefined);
+assert.notDeepEqual(openDetail.geometry,report.geometry);
+assert.deepEqual((await api({id},undefined,author)).geometry,report.geometry);
+assert.match((await api({mode:'notifications'},undefined,author)).notifications[0].reasons[0],/aportes recientes/);
+assert.equal((await api({mode:'context'},undefined,author)).alerts[0].id,id);
+assert.equal((await api({mode:'context'},undefined,unrelated)).alerts.length,0);
+await api({mode:'context'},undefined,undefined,false,401);
 assert.equal((await api({scope:'armstrong'})).alerts.length,0);
 
 await api({mode:'follows'},{key:crypto.randomUUID(),geometry:point(-61.84,-32.78),radius:2,label:'Mi zona'},neighbor);

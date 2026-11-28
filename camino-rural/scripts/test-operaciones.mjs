@@ -245,10 +245,13 @@ try{
   const suggested=await call(combine,driver);
   assert.deepEqual(suggested.items.map(r=>r.amount),[350,180]);assert.equal(suggested.projected,530);
   assert.equal(suggested.confirmed,0);assert.equal(suggested.reaches,true);
-  assert.equal(suggested.economics.income,530);
-  assert.equal(suggested.economics.vehicle.price,1200);
-  assert.ok(suggested.economics.originalKm>0);
-  assert.ok(suggested.economics.modifiedKm>=suggested.economics.originalKm);
+  assert.equal(suggested.economics,undefined);
+  await call(combine.replace('/api/combinations','/api/admin/economics/trip'),driver,null,403);
+  const privateSuggestion=await call(combine.replace('/api/combinations','/api/admin/economics/trip'),driver,null,200,env.LOGISTICS_ADMIN_TOKEN);
+  assert.equal(privateSuggestion.economics.income,530);
+  assert.equal(privateSuggestion.economics.vehicle.price,1200);
+  assert.ok(privateSuggestion.economics.originalKm>0);
+  assert.ok(privateSuggestion.economics.modifiedKm>=privateSuggestion.economics.originalKm);
   const pendingDeals=(await call('/api/bookings',driver)).deals.filter(d=>d.trip===sharedTrip.id);
   assert.ok(pendingDeals.every(d=>d.state==='negociación'));
   await call('/api/manage',driver,{id:sharedTrip.id,action:'minimum',minimumFee:600});

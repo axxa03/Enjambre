@@ -39,7 +39,7 @@ try {
 .nav-link[aria-current=location] .icon{color:var(--brand-green)}
 .workspace{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(14rem,1fr);align-items:start;gap:20px;padding-block:24px 56px}
 .workspace > section{scroll-margin-top:16px}
-.workspace > :is(#mapa,#simulador){grid-column:1/-1}
+.workspace > #mapa{grid-column:1/-1}
 .chat{padding:0}
 .chat-head,.chat-body{padding:var(--panel-padding)}
 .chat-head{border-bottom:1px solid var(--border-subtle)}
@@ -57,7 +57,7 @@ try {
 .review > button{margin:0 4px 4px 0}
 .notice:not(:empty){margin-block:10px}
 #locations .bar{align-items:end}
-#locations .bar > label,.economics-fields label,.trip-economics > label{display:grid;gap:5px}
+#locations .bar > label{display:grid;gap:5px}
 #locations .bar > label{flex:1 1 15rem}
 #locations .bar > small{flex-basis:100%}
 #locations > label:not([hidden]){display:block;margin-block:8px}
@@ -71,6 +71,9 @@ try {
 .steps li:last-child{padding-bottom:0}
 .steps li:first-child{border-top:2px solid var(--brand-yellow)}
 .steps p{margin-top:4px;color:var(--text-secondary)}
+.activity-map{height:clamp(230px,42vh,410px);border-radius:12px;margin-block:12px}
+#armstrong-activity ol{padding-inline-start:24px}
+#armstrong-activity li p{margin-block:4px 14px}
 /* Los mapas conservan su propio contexto de apilado para los controles de Leaflet. */
 :is(#map,#notice-map,.inline-map){border-radius:var(--radius-card);background:var(--bg-secondary);isolation:isolate}
 #map{height:clamp(300px,50vh,520px)}
@@ -90,22 +93,6 @@ try {
 .match-row + .match-row{margin-top:6px}
 :is(.notice-row,#operations) button{margin-block:4px}
 :is(.notice-row,#operations) label:not(:has([type=checkbox])){display:inline-grid;gap:5px;margin:4px;max-width:100%}
-.trip-economics{margin-top:14px}
-.trip-economics select{width:fit-content}
-.economics-fields,.economics-scenarios{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
-.economics-fields input{width:100%}
-.economics-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));margin-block:14px 6px}
-.economics-fields small{grid-column:1/-1}
-.economics-result{font-weight:600}
-.economics-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
-.economics-table caption{text-align:left;color:var(--text-secondary);padding:6px 0}
-.economics-table th,.economics-table td{padding:10px 8px;border-bottom:1px solid var(--border-subtle)}
-.economics-table thead{background:var(--bg-secondary)}
-.economics-table th{text-align:left}
-.economics-table thead th:not(:first-child),.economics-table td{text-align:right}
-.economics-table tbody th{font-weight:500}
-.economics-table tbody tr:hover{background:var(--surface-hover)}
-.economics-table tbody tr:last-child{background:var(--brand-green-soft);font-weight:700}
 /* El verde bosque y el acento lima de AgroPool se aplican a la cabecera del chat. */
 [data-visual] .chat-head{background:linear-gradient(120deg,#102f22,#24573c);color:#fff;border-block-end:3px solid #c9ef75;border-radius:calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0}
 [data-visual] .chat-head p{color:#e0eadc}
@@ -119,8 +106,6 @@ try {
   .nav-link{min-height:44px;padding-inline:9px}
   .compose-actions > button{flex:1 1 8rem}
   #locations .bar > button{flex:1 1 auto}
-  .economics-table{font-size:.8125rem}
-  .economics-table th,.economics-table td{padding:8px 4px}
 }
 </style>
 </head>
@@ -167,14 +152,14 @@ visualSwitch.hidden = false;
 <!-- Trazos de Lucide en línea para que la navegación también funcione sin CDN. -->
 <div class="nav-links">
 <a class="nav-link" href="#chat" aria-current="location"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>Chat</a>
-<a class="nav-link" href="#mapa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>Mapa</a>
+<a class="nav-link" href="#mapa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>Demostración</a>
 </div>
 </nav>
 </header>
 <main class="workspace">
 <section id="chat" class="panel chat" aria-labelledby="chat-title">
 <div class="chat-head"><h1 id="chat-title">¿Qué necesitás llevar o traer?</h1>
-<p>Contale al asistente qué necesitás del pueblo o si tenés lugar en un viaje.</p></div>
+<p>Soy el asistente de Enjambre. Contame qué necesitás trasladar, si tenés lugar en un viaje o qué pasó en un camino.</p></div>
 <div class="chat-body">
 <div id="messages" role="log" aria-live="polite" aria-label="Conversación"></div>
 <label for="draft">Tu mensaje</label>
@@ -189,6 +174,8 @@ visualSwitch.hidden = false;
 <div id="chat-match-status" class="notice" role="status"></div>
 <div id="chat-discoveries" class="notice" role="status"></div>
 <div id="chat-matches" aria-label="Coincidencias de la conversación"></div>
+<div class="bar"><button type="button" id="my-roads">Mis alertas de caminos</button> <button type="button" id="report-road">Avisar sobre un camino</button></div>
+<section id="chat-roads" hidden aria-label="Caminos en la conversación"><button type="button" id="close-chat-roads">Cerrar caminos</button><iframe id="chat-roads-frame" title="Caminos y alertas" style="display:block;width:100%;height:min(78vh,780px);min-height:350px;border:0"></iframe></section>
 <div id="operations" aria-live="polite"></div>
 <div id="avisos" aria-label="Otros avisos de tu perfil" hidden>
 <div class="bar"><button id="refresh">Actualizar avisos y traslados</button></div>
@@ -200,30 +187,20 @@ visualSwitch.hidden = false;
 <ol><li><h3>Contá tu plan</h3><p>Escribí o dictá qué necesitás trasladar o qué viaje ofrecés.</p></li>
 <li><h3>Revisá los datos</h3><p>Respondé las preguntas del asistente y confirmá el origen y el destino.</p></li>
 <li><h3>Publicá tu aviso</h3><p>El asistente te muestra los viajes o pedidos compatibles en la conversación.</p></li></ol></section>
-<section id="mapa" class="panel" aria-labelledby="map-title"><h2 id="map-title">Mapa de recorridos</h2>
+<section id="mapa" class="panel" aria-labelledby="map-title"><h2 id="map-title">Demostración en Armstrong</h2>
+<p>Seguí cómo vecinos ficticios coordinan un traslado. Los lugares aproximados y el aviso simulado aparecen identificados en el mapa.</p>
+<div id="armstrong-activity"></div>
+<details id="route-example"><summary>Explorar los recorridos de ejemplo</summary>
 <p>Probá un viaje de ejemplo a Armstrong y compará cuánto cambia la vuelta si entregás pedidos a tus vecinos. Pasá el cursor por una estancia para ver el pedido o tocala para abrir su ficha.</p>
 <div class="bar"><label for="scenario">Recorrido de ejemplo</label> <select id="scenario"><option value="door">Entregar en las tres estancias</option><option value="neighbor">El vecino retira en mi estancia</option></select></div>
 <p id="scenario-detail"></p>
 <details open><summary>Ver estancias y pedidos del ejemplo</summary><ol id="demo-orders"></ol>
 <small>Tocá un nombre para ver el casco en la imagen satelital. Los nombres son ficticios. La línea sigue caminos rurales hasta Armstrong y termina en el camino más próximo a cada casco. Los accesos, el estado del camino y los permisos de ingreso requieren verificación.</small></details>
 <div id="map" aria-label="Mapa del recorrido rural"></div>
-<details><summary>Editar las paradas del recorrido</summary><div class="bar"><label>Marcar <select id="mode"><option value="stop">Entrega en un campo</option><option value="start">Mi estancia de salida</option><option value="end">Estancia de regreso</option></select></label><button id="undo">Quitar última parada</button><button id="reset">Restablecer ejemplo</button></div><p><small>Podés mover los marcadores o agregar entregas tocando el mapa. Armstrong se mantiene como parada de compras para comparar el viaje completo.</small></p></details>
-<div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small class="map-legend"><span>Recorrido original</span><span>Recorrido con entregas</span></small></div>
-<output id="result" class="notice" data-state="info" aria-live="polite"></output></section>
-<section id="simulador" class="panel"><h2>Simulador para viajantes</h2><p>Compará cuánto cuesta el mismo viaje por tu cuenta y con pedidos.</p></section>
+<div class="bar"><button class="primary" id="calculate">Comparar recorridos</button><small>Gris discontinuo · original &nbsp; Verde · con entregas</small></div>
+<output id="result" class="notice" data-state="info" aria-live="polite"></output></details></section>
 </main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/operations.js"></script><script type="module" src="/demo.js"></script>
 <script type="module">
-import {renderTripEconomics} from '/trip-economics.js';
-const simulator = document.getElementById('simulador');
-try {
-  const response = await fetch('/armstrong.json');
-  if (!response.ok) throw Error('No se pudo descargar el recorrido.');
-  renderTripEconomics(simulator, null, await response.json());
-} catch {
-  simulator.querySelector('p').textContent = 'No se pudo cargar el ejemplo de Armstrong. Podés ingresar tus distancias y el cobro por pedidos.';
-  renderTripEconomics(simulator);
-}
-
 // Los enlaces conservan el historial y el desplazamiento nativo del navegador.
 function markCurrentSection() {
   const hash = location.hash || '#chat';

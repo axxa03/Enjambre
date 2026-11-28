@@ -1,15 +1,14 @@
 import {currentPolicy,activeLoads,bookingError,bookingResult,bookingRows,ensureBookings,expireBookings,noticeRecord,selectCompartment} from './bookings.mjs';
 import {logisticsRoute,NoFeasibleRoute,RouteSearchLimit} from './planner.mjs';
 import {configuredFuelReference} from './tariffs.mjs';
-
 // Sólo sugerimos solicitudes dirigidas a este viajante. Su importe ya fue
 // ofrecido por alguna de las partes; una simulación jamás cambia el acuerdo.
-export async function combinationsApi(request,env){
+export async function combinationsApi(request,env,adminEconomics=false){
   const id=new URL(request.url).searchParams.get('trip'),owner=request.headers.get('X-Notebook');
   if(request.method!=='GET')return bookingError('Usá GET.',405);
-  if(!owner||!id)return bookingError('Falta identificar el viaje.',400);
+  if((!owner&&!adminEconomics)||!id)return bookingError('Falta identificar el viaje.',400);
   const db=env.DB;await ensureBookings(db);
-  const [authorized]=await bookingRows(db,"SELECT n.id FROM notices n LEFT JOIN notice_phases p ON n.id=p.id WHERE n.id=? AND owner=? AND kind='oferta' AND starts>? AND COALESCE(p.phase,'publicado') IN ('publicado','preparado')",id,owner,Date.now());
+  const [authorized]=await bookingRows(db,"SELECT n.id FROM notices n LEFT JOIN notice_phases p ON n.id=p.id WHERE n.id=? AND (?=1 OR owner=?) AND kind='oferta' AND starts>? AND COALESCE(p.phase,'publicado') IN ('publicado','preparado')",id,Number(adminEconomics),owner,Date.now());
   if(!authorized)return bookingError('Viaje no disponible.',404);
   await expireBookings(db,Date.now());
   const policy=await currentPolicy(db);
@@ -38,18 +37,20 @@ export async function combinationsApi(request,env){
     projected+=row.amount;
   }
   projected=Math.round(projected*100)/100;
-  // Usamos la ruta conjunta de la última incorporación válida. Sumar los
-  // desvíos que figuran en las cotizaciones duplicaría los retiros compartidos.
-  if(!sharedRoute){
-    try{sharedRoute=await logisticsRoute(trip,loads,env);}
-    catch{/* La sugerencia sigue disponible si el proveedor no puede calcular su costo. */}
+  const result={items,confirmed,projected,minimum:trip.minimumFee,reaches:projected>=trip.minimumFee};
+  // La proyección interna sólo se calcula al entrar por la ruta autenticada.
+  if(adminEconomics){
+    if(!sharedRoute){
+      try{sharedRoute=await logisticsRoute(trip,loads,env);}
+      catch{/* El resto de la sugerencia sigue disponible. */}
+    }
+    const vehicle=trip.vehicle;
+    const reference=vehicle?configuredFuelReference(vehicle,policy):null;
+    result.economics=sharedRoute&&vehicle?{
+      originalKm:sharedRoute.originalMeters/1000,modifiedKm:sharedRoute.modifiedMeters/1000,income:projected,
+      vehicle:{label:vehicle.name||[vehicle.brand,vehicle.model].join(' '),fuel:vehicle.fuel,
+        consumption:vehicle.litersPer100Km,price:reference?.price,reference},
+    }:null;
   }
-  const vehicle=trip.vehicle;
-  const reference=vehicle?configuredFuelReference(vehicle,policy):null;
-  const economics=sharedRoute&&vehicle?{
-    originalKm:sharedRoute.originalMeters/1000,modifiedKm:sharedRoute.modifiedMeters/1000,income:projected,
-    vehicle:{label:vehicle.name||[vehicle.brand,vehicle.model].join(' '),fuel:vehicle.fuel,
-      consumption:vehicle.litersPer100Km,price:reference?.price,reference}
-  }:null;
-  return bookingResult({items,confirmed,projected,minimum:trip.minimumFee,reaches:projected>=trip.minimumFee,economics});
+  return bookingResult(result);
 }

@@ -2,10 +2,13 @@ const byId=id=>document.getElementById(id);
 const normal=value=>value.normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase();
 const date=value=>new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(value);
 const now=()=>Date.now();
+const embedded=new URL(location.href).searchParams.get('in')==='chat'&&window.parent!==window;
+if(embedded)document.body.classList.add('embedded-chat');
 const localKey='camino.notebook';
 const notebook=localStorage.getItem(localKey)||crypto.randomUUID();
 localStorage.setItem(localKey,notebook);
-const simulatedActors=[notebook,crypto.randomUUID(),crypto.randomUUID()];
+// Las identidades de la simulación se regeneran con la sesión del documento.
+const simulatedActors=Array.from({length:3},()=>crypto.randomUUID());
 const initialScope=new URL(location.href).searchParams.get('scope');
 byId('scope').value=initialScope==='armstrong'?'armstrong':'real';
 let scope=byId('scope').value, policy, alerts=[],nextOffset, draft=null, intention='auto', map, layers, drawing, editField, generation=0;
@@ -33,7 +36,7 @@ function link(label,url){
 function run(action){
   Promise.resolve().then(action).catch(error=>{byId('status').textContent=error.message;});
 }
-async function api(params={},input,actor=notebook){
+async function api(params={},input,actor=scope==='armstrong'?simulatedActors[0]:notebook){
   const query=new URLSearchParams({scope,...params});
   const response=await fetch('/api/community?'+query,{headers:{'X-Notebook':actor,...(input?{'Content-Type':'application/json'}:{})},
     method:input?'POST':'GET',body:input?JSON.stringify(input):undefined});
@@ -89,7 +92,7 @@ function renderMap(){
 }
 async function refresh(append=false){
   const version=generation;
-  const data=await api({province:byId('province').value,locality:byId('locality').value,...(append?{offset:nextOffset}:{})});
+  const data=await api({...((embedded&&!byId('province').value&&!byId('locality').value)?{mode:'context'}:{}),province:byId('province').value,locality:byId('locality').value,...(append?{offset:nextOffset}:{})});
   if(version!==generation)return;
   policy=data.policy;
   nextOffset=data.nextOffset;
@@ -105,7 +108,7 @@ async function inbox(){
   byId('inbox').replaceChildren(...notifications.map(item=>{
     const li=node('li');
     li.append(button(oneLine(item.alert),()=>showDetail(item.alert.id)),node('p',item.reasons.join(' ')));
-    if(item.confirmedTrip)li.append(node('p','No se verificó un camino alternativo seguro.'),link('Ver mis operaciones','/#chat'));
+    if(item.confirmedTrip)li.append(node('p','No se verificó un camino alternativo seguro.'),link('Ver mis operaciones',embedded?'#':'/#chat'));
     return li;
   }));
   if(!notifications.length)byId('inbox').append(node('li','No hay alertas vigentes para tus zonas y operaciones.'));
@@ -139,9 +142,9 @@ async function showDetail(id){
   const counts=Object.entries(alert.counts).filter(([,count])=>count).map(([type,count])=>type+' ('+count+')');
   detail.append(node('p',counts.join(' · ')||'Sin actualizaciones comunitarias.'));
   const history=node('ul');
-  history.append(node('li','Reporte inicial · '+date(alert.at)+' · participante '+alert.reporter));
+  history.append(node('li','Reporte inicial · '+date(alert.at)+(alert.reporter?' · participante '+alert.reporter:'')));
   for(const entry of alert.history){
-    const item=node('li',entry.kind+' · '+date(entry.at)+' · participante '+entry.actor+(entry.note?' · '+entry.note:''));
+    const item=node('li',entry.kind+' · '+date(entry.at)+(entry.actor?' · participante '+entry.actor:'')+(entry.note?' · '+entry.note:''));
     if(entry.photo)item.append(image(entry.photo));
     history.append(item);
   }
@@ -417,7 +420,7 @@ async function review(revision=++reviewRevision){
   box.append(fields);
   if(!duplicates.length)box.append(node('p','También podés escribir «Confirmo la publicación» en el chat.'));
   if(duplicates.length)box.append(node('h4','Posibles duplicados'));
-  for(const item of duplicates)box.append(button('Confirmar y asociar con '+item.reference,()=>publish({associate:item.id})));
+  for(const item of duplicates)box.append(button('Confirmar y asociar con '+(item.reference??item.subtype),()=>publish({associate:item.id})));
   box.append(button(duplicates.length?'Confirmar y publicar por separado':'Confirmar y publicar',()=>publish({separate:duplicates.length>0})));
 }
 function bounds(geometry){
@@ -644,4 +647,24 @@ byId('audio').onchange=event=>run(async()=>{
   showStatus('Revisá la transcripción y presioná Enviar.');
 });
 setInterval(()=>{if(!document.hidden)run(inbox);},45000);
-run(reset);
+const ready=reset();
+ready.catch(error=>showStatus(error.message));
+if(embedded)window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='enjambre-road-intake')return;
+  const {mode,text,alertId}=event.data;
+  if(!['report','context'].includes(mode)||typeof text!=='string')return;
+  run(async()=>{
+    await ready;
+    if(mode==='report'){
+      byId('report').click();
+      byId('message').value=text.slice(0,1000);
+      if(text.trim())byId('chat').requestSubmit();
+    }else{
+      if(typeof alertId==='string'&&alerts.some(alert=>alert.id===alertId)){
+        await showDetail(alertId);
+        byId('detail').scrollIntoView({block:'center'});
+      }else byId('inbox').scrollIntoView({block:'center'});
+      if(text.trim())byId('message').value=text.slice(0,1000);
+    }
+  });
+});

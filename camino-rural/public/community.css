@@ -28,3 +28,8 @@
 .community-admin textarea{display:block;width:100%;min-height:12rem}
 [hidden]{display:none!important}
 @media(max-width:840px){.community-grid{grid-template-columns:1fr}}
+
+.embedded-chat .community-header,.embedded-chat .community-title,.embedded-chat #simulation{display:none}
+
+.community-shell button{min-height:44px}
+.embedded-chat .community-shell{margin:0;padding:8px}

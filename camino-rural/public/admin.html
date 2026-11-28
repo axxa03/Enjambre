@@ -8,33 +8,96 @@
 #status:not(:empty){margin-top:12px}
 #policy{min-height:20rem;margin-block:12px;font:0.875rem/1.5 var(--font-mono)}
 #records details{padding-top:10px;border-top:1px solid var(--border-subtle)}
+.trip-economics{margin-top:14px}
+.trip-economics select{width:fit-content}
+.economics-fields,.economics-scenarios{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.economics-fields input{width:100%}
+.economics-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));margin-block:14px 6px}
+.economics-fields small{grid-column:1/-1}
+.economics-result{font-weight:600}
+.economics-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+.economics-table caption{text-align:left;color:var(--text-secondary);padding:6px 0}
+.economics-table th,.economics-table td{padding:10px 8px;border-bottom:1px solid var(--border-subtle)}
+.economics-table thead{background:var(--bg-secondary)}
+.economics-table th{text-align:left}
+.economics-table thead th:not(:first-child),.economics-table td{text-align:right}
+.economics-table tbody th{font-weight:500}
+.economics-table tbody tr:hover{background:var(--surface-hover)}
+.economics-table tbody tr:last-child{background:var(--brand-green-soft);font-weight:700}
+.economics-fields label,.trip-economics > label{display:grid;gap:5px}
 </style>
 <main class="simple-page">
 <header class="page-brand">Enjambre Rural · v{{VERSION}}</header>
 <section class="panel">
 <h1>Administración</h1>
-<p><a href="/admin/caminos">Moderar alertas comunitarias</a></p>
 <div class="bar login-fields"><label for="key">Clave de administración <input id="key" type="password" autocomplete="off"></label><button class="primary" id="open">Ingresar</button></div>
 <output class="notice" id="status" aria-live="polite"></output>
 </section>
-<section class="panel" id="panel" hidden><h2>Métricas</h2><pre id="metrics"></pre><details><summary>Configuración logística y tarifaria</summary><p>Importes en pesos argentinos. Cargá el precio manual por litro para cada combustible que se use en los viajes. El corredor es de 2 km. En fuelReferences indicá por combustible source (https://www.naftas.com.ar/ para el promedio nacional), date (AAAA-MM-DD), scope (promedio nacional, local o ejemplo) y manual (true). Los recargos por restricción se cargan en restrictionFees. En prohibitedCargo podés excluir categorías: general, alimentos, repuestos, herramientas, insumos rurales u otro.</p><textarea id="policy" aria-label="Configuración JSON"></textarea><button class="primary" id="save">Guardar configuración</button></details><div id="records"></div></section>
+<p><a href="/admin/caminos">Moderar alertas comunitarias</a></p>
+<section class="panel" id="panel" hidden><h2>Métricas</h2><pre id="metrics"></pre><details><summary>Configuración logística y tarifaria</summary><p>Importes en pesos argentinos. Cargá el precio manual por litro para cada combustible que se use en los viajes. El corredor es de 2 km. En fuelReferences indicá por combustible source (https://www.naftas.com.ar/ para el promedio nacional), date (AAAA-MM-DD), scope (promedio nacional, local o ejemplo) y manual (true). Los recargos por restricción se cargan en restrictionFees. En prohibitedCargo podés excluir categorías: general, alimentos, repuestos, herramientas, insumos rurales u otro.</p><textarea id="policy" aria-label="Configuración JSON"></textarea><button class="primary" id="save">Guardar configuración</button></details><details><summary>Simulador económico interno</summary><div id="economics"></div></details><div id="records"></div></section>
 </main>
 <script>
 const by=id=>document.getElementById(id);
+const adminHeaders=()=>({Authorization:'Bearer '+by('key').value,'Content-Type':'application/json'});
+async function showEconomics(policy,notices){
+  const headers=adminHeaders();
+  const [moduleResponse,sampleResponse]=await Promise.all([
+    fetch('/api/admin/economics.js',{headers}),fetch('/api/admin/economics/sample',{headers}),
+  ]);
+  if(!moduleResponse.ok||!sampleResponse.ok)throw Error('No se pudo abrir el simulador.');
+  // La carga del módulo usa el mismo encabezado autenticado que la API.
+  const url=URL.createObjectURL(await moduleResponse.blob());
+  try{
+    const {renderTripEconomics}=await import(url);
+    const sample=await sampleResponse.json();
+    const target=by('economics');
+    target.replaceChildren();
+    const quoteSample=async input=>{
+      const response=await fetch('/api/admin/economics/quote',{method:'POST',headers,body:JSON.stringify(input)});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error);
+      return result;
+    };
+    const selector=document.createElement('select');
+    selector.setAttribute('aria-label','Recorrido para comparar');
+    selector.add(new Option('Ejemplo de Armstrong o carga manual',''));
+    for(const trip of notices.filter(item=>item.kind==='oferta'&&item.starts>Date.now())){
+      selector.add(new Option(trip.origin+' - '+trip.destination,trip.id));
+    }
+    const output=document.createElement('div');
+    target.append(selector,output);
+    const render=async()=>{
+      const trip=selector.value;
+      try{
+        const context=trip?await fetch('/api/admin/economics/trip?trip='+encodeURIComponent(trip),{headers}).then(async response=>{
+          const result=await response.json();
+          if(!response.ok||!result.economics)throw Error(result.error??'No hay una ruta verificada.');
+          return result.economics;
+        }):null;
+        if(trip!==selector.value)return;
+        output.replaceChildren();
+        renderTripEconomics(output,context,context?null:sample,policy,quoteSample);
+      }catch(error){
+        if(trip===selector.value)output.textContent=error.message;
+      }
+    };
+    selector.onchange=render;
+    await render();
+  }finally{URL.revokeObjectURL(url);}
+}
 async function load(save){
- const status=by('status');
- status.dataset.state='loading';status.textContent=save?'Guardando configuración…':'Cargando administración…';
  try{
   const config=save?JSON.parse(by('policy').value):undefined;
-  const res=await fetch('/api/admin',{method:save?'POST':'GET',headers:{Authorization:'Bearer '+by('key').value,'Content-Type':'application/json'},body:save?JSON.stringify(config):undefined,cache:'no-store'});
+  const res=await fetch('/api/admin',{method:save?'POST':'GET',headers:adminHeaders(),body:save?JSON.stringify(config):undefined,cache:'no-store'});
   const data=await res.json();if(!res.ok)throw Error(data.error);
   by('panel').hidden=false;by('metrics').textContent=Object.entries(data.metrics).map(([k,v])=>k+' · '+v).join('\n');by('policy').value=JSON.stringify(data.policy,null,2);
   const list=by('records');list.replaceChildren();
   for(const [key,title] of [['profiles','Usuarios'],['notices','Viajes y pedidos'],['matches','Coincidencias detectadas'],['operations','Ofertas y rutas'],['policyHistory','Cambios de configuración'],['history','Actividad, cancelaciones e incidencias'],['errors','Errores de matching']]){
    const group=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('pre');label.textContent=title+' ('+data[key].length+')';content.textContent=JSON.stringify(data[key],null,2);group.append(label,content);list.append(group);
   }
-  status.dataset.state='success';status.textContent=save?'Configuración guardada.':'';
- }catch(e){status.dataset.state='error';status.textContent=e.message;if(!save)by('panel').hidden=true;}
+  await showEconomics(data.policy,data.notices);
+  by('status').dataset.state='success';by('status').textContent=save?'Configuración guardada.':'';
+ }catch(e){by('status').dataset.state='error';by('status').textContent=e.message;if(!save)by('panel').hidden=true;}
 }
 by('open').onclick=()=>load(false);by('save').onclick=()=>load(true);
 </script></html>

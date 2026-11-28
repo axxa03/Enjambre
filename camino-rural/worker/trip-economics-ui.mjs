@@ -1,26 +1,12 @@
 const profiles = {
-  auto: {label: 'Auto a nafta', fuel: 'nafta súper', price: 2506, consumption: 10, depreciation: 100},
-  pickup: {label: 'Chata a nafta', fuel: 'nafta súper', price: 2506, consumption: 9, depreciation: 150},
-  truck: {label: 'Camión mediano a gasoil', fuel: 'gasoil común', price: 2449, consumption: 24, depreciation: 300},
+  auto: {label: 'Auto a nafta', fuel: 'nafta', consumption: 10, depreciation: 100},
+  pickup: {label: 'Chata a nafta', fuel: 'nafta', consumption: 9, depreciation: 150},
+  truck: {label: 'Camión mediano a gasoil', fuel: 'gasoil', consumption: 24, depreciation: 300},
 };
 const surfaces = ['Asfalto', 'Ripio', 'Tierra'];
 const money = new Intl.NumberFormat('es-AR', {style: 'currency', currency: 'ARS', maximumFractionDigits: 2});
 const number = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 3});
 const roundMoney = amount => Math.round(amount * 100) / 100;
-
-export function armstrongQuotes(sample, scenario, soloKm, price, consumption) {
-  const originalKm = soloKm.reduce((sum, km) => sum + km, 0);
-  const base = soloKm.reduce((sum, km, i) => sum + km * consumption[i] / 100 * price, 0);
-  const perKm = base / originalKm;
-  return sample.orders.map(order => {
-    // Los tres pedidos se retiran en la parada ya prevista en Armstrong.
-    // Cada tarifa conserva la base completa y el desvío individual de entrega.
-    const deliveryKm = scenario === 'neighbor' && order.id === 'molino' ? 0
-      : (order.individualMeters - originalKm * 1000) / 1000;
-    const delivery = 3 * Math.max(0, deliveryKm) * perKm;
-    return {...order, base: roundMoney(base), delivery: roundMoney(delivery), amount: roundMoney(base + delivery)};
-  });
-}
 
 export function compareTripCosts({price, consumption, depreciation, soloKm, orderKm, income}) {
   function scenario(km, revenue) {
@@ -76,11 +62,7 @@ function scenarioFields(parent, title, total, earth, locked) {
 
 function distances({distance, gravel, dirt, asphalt}) {
   const paved = distance.valueAsNumber - gravel.valueAsNumber - dirt.valueAsNumber;
-  if (paved < -1e-9) {
-    gravel.setAttribute('aria-invalid', 'true');
-    dirt.setAttribute('aria-invalid', 'true');
-    throw Error('Ripio y tierra juntos superan la distancia total de un escenario.');
-  }
+  if (paved < -1e-9) throw Error('Ripio y tierra juntos superan la distancia total de un escenario.');
   asphalt.textContent = 'Asfalto estimado · ' + number.format(Math.max(0, paved)) + ' km';
   return [Math.max(0, paved), gravel.valueAsNumber, dirt.valueAsNumber];
 }
@@ -112,7 +94,7 @@ function comparisonTable(container, {solo, orders}) {
   container.replaceChildren(table);
 }
 
-export function renderTripEconomics(parent, context, armstrong) {
+export function renderTripEconomics(parent, context, armstrong, policy, quoteSample) {
   const live = Boolean(context);
   const form = element('form');
   form.className = 'trip-economics';
@@ -184,25 +166,19 @@ export function renderTripEconomics(parent, context, armstrong) {
   results.className = 'economics-results';
   form.append(summary, results);
 
-  function update() {
+  let revision = 0;
+  async function update() {
+    const current = ++revision;
     try {
       breakdown.replaceChildren();
-      // Un cambio en una distancia puede corregir otra. Volvemos a marcar todos
-      // los campos desde cero antes de comprobar los límites entre entradas.
-      let hasInvalidFields = false;
-      for (const input of form.querySelectorAll('input')) {
-        const invalid = !input.validity.valid || !Number.isFinite(input.valueAsNumber);
-        if (invalid) input.setAttribute('aria-invalid', 'true');
-        else input.removeAttribute('aria-invalid');
-        hasInvalidFields ||= invalid;
-      }
-      if (hasInvalidFields) {
+      if ([...form.querySelectorAll('input')].some(input => !input.validity.valid || !Number.isFinite(input.valueAsNumber))) {
         throw Error('Completá los importes y distancias con valores válidos. El precio y los consumos deben ser positivos.');
       }
       const soloKm = distances(solo), orderKm = distances(orders);
       const rates = consumption.map(input => input.valueAsNumber);
       if (armstrong && scenario.value !== 'manual') {
-        const quotes = armstrongQuotes(armstrong.economics, scenario.value, soloKm, price.valueAsNumber, rates);
+        const quotes = await quoteSample({scenario: scenario.value, soloKm, price: price.valueAsNumber, consumption: rates, fuel: profiles[vehicle.value].fuel});
+        if (current !== revision) return;
         income.value = roundMoney(quotes.reduce((total, order) => total + order.amount, 0));
         for (const quote of quotes) {
           breakdown.append(element('li', quote.name + ' · ' + quote.cargo + ' · ' + money.format(quote.amount)
@@ -220,6 +196,7 @@ export function renderTripEconomics(parent, context, armstrong) {
         + ' · Diferencia de costo ' + money.format(extraCost);
       comparisonTable(results, comparison);
     } catch (error) {
+      if (current !== revision) return;
       summary.dataset.state = 'error';
       summary.textContent = error.message;
       results.replaceChildren();
@@ -243,7 +220,7 @@ export function renderTripEconomics(parent, context, armstrong) {
 
   function loadProfile() {
     const profile = context?.vehicle ?? profiles[vehicle.value];
-    price.value = profile.price ?? '';
+    price.value = profile.price ?? policy.fuelPrices[profile.fuel] ?? '';
     depreciation.value = profile.depreciation ?? 0;
     // Los multiplicadores son un punto de partida editable. El plan vial
     // verifica la distancia total, pero no devuelve una clasificación de firme.
@@ -255,11 +232,10 @@ export function renderTripEconomics(parent, context, armstrong) {
         : 'Ingresá el precio por litro de ' + profile.fuel + '.')
         + ' La depreciación empieza en $0. Ajustala para incluirla.';
     } else {
-      const diesel = profile.fuel === 'gasoil común';
-      const link = element('a', diesel ? 'IIEP (UBA-CONICET), principios de noviembre de 2026' : 'Ruta0, Armstrong → Santa Fe, 28/11/2026');
-      link.href = diesel ? 'https://economicas.uba.ar/iiep/wp-content/uploads/INFORME-IIEP-NOVIEMBRE-2026.pdf#page=20'
-        : 'https://www.ruta0.com/ruta/argentina/armstrong-a-santa-fe/';
-      source.replaceChildren('Precio inicial de ' + profile.fuel + ' · ', link, '. Consumos y depreciación editables.');
+      const reference = policy.fuelReferences[profile.fuel];
+      source.textContent = reference
+        ? 'Referencia guardada: ' + reference.source + (reference.date ? ' (' + reference.date + ')' : '')
+        : 'Ingresá un precio por litro para el escenario.';
     }
     update();
   }
@@ -269,19 +245,7 @@ export function renderTripEconomics(parent, context, armstrong) {
   });
   vehicle.addEventListener('change', loadProfile);
   if (armstrong) {
-    const mapScenario = document.getElementById('scenario');
-    scenario.value = mapScenario.value;
-    mapScenario.addEventListener('change', () => {
-      scenario.value = mapScenario.value;
-      loadScenario();
-    });
-    scenario.addEventListener('change', () => {
-      if (scenario.value === 'manual' || scenario.value === mapScenario.value) loadScenario();
-      else {
-        mapScenario.value = scenario.value;
-        mapScenario.dispatchEvent(new Event('change'));
-      }
-    });
+    scenario.addEventListener('change', loadScenario);
     loadScenario();
   }
   loadProfile();

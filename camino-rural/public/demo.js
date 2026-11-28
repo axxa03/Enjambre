@@ -20,7 +20,7 @@ const scenarios={
   neighbor:{points:[home,town,properties[2].point,properties[1].point,home],description:'Entregás en La Esperanza y Los Aromos. El vecino de El Molino pasa por tu estancia a buscar la mercadería; su traslado no está incluido en estos kilómetros.'}
 };
 let scenario='door';
-let points, revision = 0, busy = false;
+let points, revision = 0;
 function setupMap() {
   const map = L.map('map');
   const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'});
@@ -77,75 +77,65 @@ function setupMap() {
       const label=i===0?'Tu estancia · salida y regreso':i===1?'Armstrong · compras':i===points.length-1?'Regreso':'Entrega '+(i-1);
       // Leaflet cierra el globo anterior al abrir otro. Así funciona también al tocar o usar Enter.
       const property=properties.find(({point})=>point[0]===p[0]&&point[1]===p[1]);
-      const marker=L.marker(p,{draggable:true,alt:property?property.name+' · '+label:label}).addTo(pins);
+      const marker=L.marker(p,{alt:property?property.name+' · '+label:label}).addTo(pins);
       if(property)bindPropertyDetails(marker,property);
       else marker.bindPopup(label);
-      marker.on('dragend',e=>{
-      const pos=e.target.getLatLng();
-      // Dragging home keeps the round trip closed unless the end was edited separately.
-      if(i===0&&JSON.stringify(points.at(-1))===JSON.stringify(points[0]))points[points.length-1]=[pos.lat,pos.lng];
-      points[i]=[pos.lat,pos.lng]; draw();
-    });});
-    el('undo').disabled=points.length<=3;
+    });
     setNotice('result','Calculá para comparar distancia y tiempo.','info');
   }
   function reset(){scenario=el('scenario').value;points=structuredClone(scenarios[scenario].points);el('scenario-detail').textContent=scenarios[scenario].description;map.fitBounds([...points,...properties.map(p=>p.point)],{padding:[40,40]});draw();}
   el('scenario').onchange=()=>{reset();el('calculate').click();};
-  map.on('click',({latlng})=>{
-    const p=[latlng.lat,latlng.lng], mode=el('mode').value;
-    if(mode==='start'){if(JSON.stringify(points.at(-1))===JSON.stringify(points[0]))points[points.length-1]=p;points[0]=p;}
-    else if(mode==='end')points[points.length-1]=p;
-    else if(points.length<13)points.splice(-1,0,p);
-    else {setNotice('result','La muestra admite hasta diez paradas además del pueblo.','warning');return;}
-    draw();
-  });
-  el('undo').onclick=()=>{if(points.length>3){points.splice(-2,1);draw();}}; el('reset').onclick=reset; reset();
-  let lastRequest=0;
-  const cache=new Map();
-  async function route(stops){
-    // Leaflet takes latitude first. OSRM expects longitude first.
-    const coords=stops.map(([lat,lon])=>lon.toFixed(6)+','+lat.toFixed(6)).join(';');
-    if(cache.has(coords))return cache.get(coords);
-    await new Promise(resolve=>setTimeout(resolve,Math.max(0,1100-(Date.now()-lastRequest))));
-    lastRequest=Date.now();
-    const r=await fetch('/api/route?points='+encodeURIComponent(coords));
-    const d=await r.json();
-    if(!r.ok)throw Error(d.error||'OSRM no encontró un camino.');
-    cache.set(coords,d.route);return d.route;
-  }
+  reset();
+  // Sólo consultamos los recorridos capturados del ejemplo. El armado de un
+  // recorrido personal se abre desde una ficha de viaje, con sus validaciones.
+  let capture;
   const summary=r=>(r.distance/1000).toLocaleString('es-AR',{maximumFractionDigits:1})+' km · '+Math.round(r.duration/60)+' min de manejo';
   el('calculate').onclick=async()=>{
-    if(busy)return;busy=true;el('calculate').disabled=true;
-    const current=revision, stops=structuredClone(points);
-    setNotice('result','Consultando OSRM…','loading');
-    try {
-      let base, full, saved=false;
-      // The curated graph excludes numbered routes. OSRM is only used for edited trips.
-      if(JSON.stringify(stops)===JSON.stringify(scenarios[scenario].points)){
-        const sample=await (await fetch('/armstrong.json')).json();
-        const capture=sample.scenarios[scenario];
-        if(JSON.stringify(capture.points)!==JSON.stringify(stops))throw Error('Datos de ejemplo desactualizados');
-        base=capture.base;full=capture.extra;saved=true;
-      }else{
-        const sample=await (await fetch('/armstrong.json')).json();
-        const roadStops=stops.map(p=>{
-          const index=properties.findIndex(f=>f.point[0]===p[0]&&f.point[1]===p[1]);
-          return index<0?p:sample.access[index];
-        });
-        base=await route([roadStops[0],roadStops[1],roadStops.at(-1)]); full=await route(roadStops);
-      }
+    const current=revision, stops=scenarios[scenario].points;
+    setNotice('result','Cargando el recorrido de ejemplo…','loading');
+    try{
+      capture??=fetch('/armstrong.json').then(response=>{
+        if(!response.ok)throw Error('Datos de ejemplo no disponibles.');
+        return response.json();
+      }).catch(error=>{capture=null;throw error;});
+      const sample=(await capture).scenarios[scenario];
+      if(JSON.stringify(sample.points)!==JSON.stringify(stops))throw Error('Datos de ejemplo desactualizados.');
+      const {base,extra:full}=sample;
       if(current!==revision)return;
       lines.clearLayers();L.geoJSON(base.geometry,{style:{color:'var(--chart-5)',weight:8,dashArray:'8 8'}}).addTo(lines);
       const layer=L.geoJSON(full.geometry,{style:{color:'var(--chart-1)',weight:4}}).addTo(lines);
       map.fitBounds(layer.getBounds(),{padding:[28,28]});
-      setNotice('result',(saved?'Caminos rurales y calles de Armstrong · ':'')+'Ida y vuelta sin entregas · '+summary(base)+' | Con entregas · '+summary(full)+' | Diferencia · '+summary({distance:full.distance-base.distance,duration:full.duration-base.duration})+' · Tiempo estimado. El tramo interno de cada campo queda fuera del cálculo.','success');
-    }catch(e){if(current===revision)setNotice('result',e.message.startsWith('OSRM')?e.message:'No se pudo conectar con OSRM. Intentá nuevamente.','error');}
-    finally{busy=false;el('calculate').disabled=false;}
+      setNotice('result','Caminos rurales y calles de Armstrong · '+'Ida y vuelta sin entregas · '+summary(base)+' | Con entregas · '+summary(full)+' | Diferencia · '+summary({distance:full.distance-base.distance,duration:full.duration-base.duration})+' · Tiempo estimado. El tramo interno de cada campo queda fuera del cálculo.','success');
+    }catch(e){if(current===revision)setNotice('result',e.message,'error');}
   };
   el('calculate').click();
 }
-if(window.L)setupMap();else{setNotice('result','No se pudo cargar el mapa. Revisá tu conexión.','error');el('calculate').disabled=true;}
+if(el('armstrong-activity')?.addEventListener)void import('/armstrong-activity.js').then(({mountArmstrongActivity})=>mountArmstrongActivity(el('armstrong-activity'),window.L));
+el('route-example')?.addEventListener?.('toggle',()=>{
+  if(el('route-example').open&&window.L)setupMap();
+},{once:true});
+if(!window.L){setNotice('result','No se pudo cargar el mapa. Revisá tu conexión.','error');el('calculate').disabled=true;}
 const history=[];
+function openRoads(action,text='',alertId=''){
+  const box=el('chat-roads'), frame=el('chat-roads-frame');
+  const mode=action==='road_report'?'report':'context';
+  box.hidden=false;
+  // El formulario de caminos conserva sus validaciones, el mismo perfil y la
+  // base comunitaria. El texto inicial viaja entre ventanas, nunca en la URL.
+  frame.onload=()=>{
+    frame.contentWindow.postMessage({type:'enjambre-road-intake',mode,text,alertId},location.origin);
+    box.scrollIntoView({block:'nearest'});
+  };
+  frame.src='/caminos?in=chat';
+}
+el('my-roads').onclick=()=>openRoads('road_context');
+el('report-road').onclick=()=>openRoads('road_report');
+el('close-chat-roads').onclick=()=>{
+  el('chat-roads').hidden=true;
+  el('chat-roads-frame').src='about:blank';
+  el('draft').focus();
+};
+
 async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='chat'?d:d.text;}
 function renderChat(){
   const container=el('messages');container.replaceChildren();
@@ -178,6 +168,7 @@ el('send').onclick=async()=>{
     renderChat();
     // Una orden de revisión abre la ficha dentro de la conversación. Las
     // confirmaciones de puntos y publicación siguen siendo explícitas.
+    if(answer.action==='road_report'||answer.action==='road_context')openRoads(answer.action,content);
     if(answer.action==='review')await reviewNotice([...history]);
     if(answer.action==='show_matches'){
       try{await loadBoard(undefined,{kind:answer.kind});setNotice('chat-match-status','');}
@@ -372,7 +363,20 @@ function renderNotice(own,matches,inChat){
     const details=document.createElement('details'),title=document.createElement('summary'),canvas=document.createElement('div');
     title.textContent=own.kind==='oferta'?'Ver mi recorrido previsto':'Ver retiro y entrega';
     canvas.className='inline-map';canvas.style.height='240px';details.append(title,canvas);row.append(details);
-    let map;
+    const relevantRoads=[];
+    let map,roadLayer;
+    row.addEventListener('community-alert',({detail:item})=>{
+      relevantRoads.push(item);
+      if(roadLayer)drawRoad(item);
+    });
+    function drawRoad(item){
+      const label=document.createElement('button');
+      label.type='button';
+      label.textContent=item.alert.subtype+' · '+item.alert.severity;
+      label.onclick=()=>openRoads('road_context','',item.alert.id);
+      L.geoJSON(item.alert.geometry,{style:{color:'#9c3026',weight:6,dashArray:'7 5'},
+        pointToLayer:(_,point)=>L.circleMarker(point,{radius:8,color:'#9c3026'})}).bindPopup(label).addTo(roadLayer);
+    }
     details.ontoggle=()=>{
       if(!details.open)return;
       if(map){map.invalidateSize();return;}
@@ -386,6 +390,12 @@ function renderNotice(own,matches,inChat){
         details.append('Franja verde: '+own.corridorRadiusKm+' km alrededor del recorrido previsto.');
         bounds=route.getBounds();
       }else if(own.kind==='oferta'){details.append('El proveedor aún no verificó el camino entre estos puntos.');}
+      roadLayer=L.layerGroup().addTo(map);
+      for(const item of relevantRoads)drawRoad(item);
+      const label=document.createElement('label'),toggle=document.createElement('input');
+      toggle.type='checkbox';toggle.checked=true;
+      toggle.onchange=()=>toggle.checked?roadLayer.addTo(map):map.removeLayer(roadLayer);
+      label.append(toggle,' Mostrar alertas de caminos');canvas.before(label);
       map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
     };
   }
@@ -412,6 +422,7 @@ function renderNotice(own,matches,inChat){
   if(previous?.parentElement===destination)previous.replaceWith(row);
   else{previous?.remove();destination.append(row);}
   noticeRows.set(own.id,row);
+  row.dataset.operation=own.id;
   // Los cambios de otros usuarios esperan si esta ficha tiene una edición
   // local. La siguiente operación explícita vuelve a leerla del servidor.
   row.addEventListener('input',()=>{row.dataset.edited='true';});
@@ -458,8 +469,30 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     el('chat-matches').replaceChildren();
     const list=el('list');list.replaceChildren();
     for(const own of data.mine)renderNotice(own,data.matches.filter(match=>match.mine===own.id),inChat(own,chatFilter));
+    if(window.L)void showRoadActivity(revision).catch(()=>{});
     if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
   }finally{if(revision===boardRevision)boardLoading=false;}
+}
+
+async function showRoadActivity(revision){
+  const response=await fetch('/api/community?mode=notifications',{headers:{'X-Notebook':notebook},cache:'no-store'});
+  if(!response.ok||revision!==boardRevision)return;
+  const {notifications}=await response.json();
+  if(revision!==boardRevision)return;
+  for(const item of notifications){
+    for(const id of item.operations){
+      const row=noticeRows.get(id);
+      if(!row)continue;
+      const button=document.createElement('button');
+      const distance=item.distanceKm==null?'':' · a '+item.distanceKm+' km aproximadamente';
+      button.type='button';
+      button.textContent=item.alert.subtype+' · '+item.alert.severity+' · '+item.alert.status+distance;
+      button.title=item.reasons.join(' ');
+      button.onclick=()=>openRoads('road_context','',item.alert.id);
+      row.append(button);
+      row.dispatchEvent(new CustomEvent('community-alert',{detail:item}));
+    }
+  }
 }
 
 function rememberOpenNotices(notices){

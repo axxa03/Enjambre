@@ -12,7 +12,7 @@ const {default:worker}=await import('../dist/server/index.js');
 // Contrastamos el changelog con la versión del mismo Worker. VERSION puede
 // cambiar en el espacio compartido mientras Chrome completa el recorrido.
 const {version: testedVersion}=await (await worker.fetch(new Request('https://qa.invalid/api/version'),{DB})).json();
-const qa=createRequire(new URL('../.sites-runtime/browser-qa/bootstrap.cjs',import.meta.url));
+const qa=createRequire(process.env.CAMINO_QA_BOOTSTRAP??new URL('../.sites-runtime/browser-qa/bootstrap.cjs',import.meta.url));
 const {chromium}=qa('playwright-core');
 const leaflet=path.dirname(qa.resolve('leaflet'));
 const env={DB,LOGISTICS_ADMIN_TOKEN:crypto.randomUUID(),AI_CHAT_BASE_URL:'https://ia.invalid',AI_CHAT_MODEL:'fixture',AI_CHAT_API_KEY:'local',AI_AUDIO_BASE_URL:'https://voz.invalid',AI_AUDIO_MODEL:'fixture',AI_AUDIO_API_KEY:'local',OSRM_BASE_URL:'https://rutas.invalid'};
@@ -36,6 +36,8 @@ globalThis.fetch=async(uri,opts)=>{
       return Response.json({choices:[{message:{content:'Recibido: '+prompt},finish_reason:'stop'}]});
     }
     const review=messages[0].content.includes('devolvé solo {"action":"review"}');
+    if(review&&prompt==='Quiero avisar que el camino está inundado hoy')
+      return Response.json({choices:[{message:{content:'{"action":"road_report"}'},finish_reason:'stop'}]});
     if(review&&['Guardar camioneta','Ofrecer viaje','Enviar caja'].includes(prompt))
       return Response.json({choices:[{message:{content:'{"action":"review"}'},finish_reason:'stop'}]});
     if(review&&prompt==='Buscá coincidencias para mis pedidos')
@@ -86,7 +88,7 @@ try{
       }),env);
       // Se usa la misma versión de Leaflet desde la instalación del test.
       // Así Chrome puede dibujar aunque la red bloquee el CDN de la demo.
-      const body=pathname==='/'?(await result.text()).replaceAll(leafletCdn,'/qa-leaflet/'):Buffer.from(await result.arrayBuffer());
+      const body=['/','/caminos'].includes(pathname)?(await result.text()).replaceAll(leafletCdn,'/qa-leaflet/'):Buffer.from(await result.arrayBuffer());
       await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body});
     });
     await context.route('https://**',route=>route.fulfill({contentType:'image/png',body:pixel}));
@@ -116,6 +118,7 @@ try{
   assert.equal(await neighbor.locator('#draft').inputValue(),'Borrador antes de abrir AgroPool');
   await popup.close();
   await neighbor.locator('#draft').clear();
+  await driver.locator('#route-example > summary').click();
   await driver.locator('#result[data-state=success]').waitFor();
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
   const initialChat=await neighbor.locator('#chat-code').innerText();
@@ -132,26 +135,31 @@ try{
   await neighbor.locator('#draft').fill('Pedido nuevo de El Molino');
   await click(neighbor,'Enviar mensaje');
   await neighbor.getByText(/Recibido: Pedido nuevo de El Molino/).waitFor();
-  const simulation=neighbor.locator('#simulador');
-  await simulation.getByRole('table').waitFor();
-  assert.match(await simulation.getByRole('status').innerText(),/40\.348,84.*más/);
-  await simulation.getByText(/La Esperanza.*20\.601,15/).waitFor();
-  await simulation.getByText(/Los Aromos.*15\.686,62/).waitFor();
-  await simulation.getByText(/El Molino.*12\.039,13/).waitFor();
-  await neighbor.locator('#scenario').selectOption('neighbor');
-  await simulation.getByText(/El Molino.*10\.831,42/).waitFor();
-  assert.match(await simulation.getByRole('status').innerText(),/40\.748,35.*más/);
-  await simulation.getByLabel('Vehículo de ejemplo').selectOption('pickup');
-  assert.equal(await simulation.getByLabel('Asfalto (L/100 km)').inputValue(),'9');
-  await simulation.getByLabel('Vehículo de ejemplo').selectOption('truck');
-  assert.equal(await simulation.getByLabel('Combustible (ARS/L)').inputValue(),'2449');
-  await simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)').fill('50');
-  assert.match(await simulation.getByRole('status').innerText(),/superan la distancia/);
-  const dirtField=simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)');
-  assert.equal(await dirtField.getAttribute('aria-invalid'),'true');
-  await dirtField.fill('10');
-  assert.equal(await dirtField.getAttribute('aria-invalid'),null);
-  await simulation.getByRole('table').waitFor();
+  const simulation=neighbor.locator('#armstrong-activity');
+  await simulation.getByRole('button',{name:'Iniciar simulación'}).click();
+  await simulation.getByRole('button',{name:'Pausar'}).click();
+  const step=simulation.getByRole('button',{name:'Avanzar un paso'});
+  while(await step.isEnabled())await step.click();
+  assert.match(await simulation.getByRole('status').innerText(),/Finalizada/);
+  await simulation.getByText(/notificaci/i).first().waitFor();
+  await simulation.getByRole('button',{name:'Reiniciar escenario'}).click();
+  assert.match(await simulation.getByRole('status').innerText(),/Lista para iniciar/);
+  assert.equal(await simulation.locator('li').count(),0);
+  assert.equal(await neighbor.locator('.trip-economics').count(),0);
+  assert.equal((await worker.fetch(new Request(base+'/trip-economics.js'),env)).status,404);
+  assert.equal((await worker.fetch(new Request(base+'/api/admin/economics/sample'),env)).status,403);
+  const adminPage=await neighbor.context().newPage();
+  await adminPage.goto(base+'/admin');
+  await adminPage.locator('#key').fill(env.LOGISTICS_ADMIN_TOKEN);
+  await adminPage.locator('#open').click();
+  await adminPage.getByText('Simulador económico interno',{exact:true}).click();
+  await adminPage.locator('#economics table').waitFor();
+  await adminPage.close();
+  await neighbor.locator('#draft').fill('Quiero avisar que el camino está inundado hoy');
+  await neighbor.locator('#send').click();
+  const roads=neighbor.frameLocator('#chat-roads-frame');
+  await roads.getByText(/Quiero avisar que el camino/).waitFor();
+  await neighbor.locator('#close-chat-roads').click();
   assert.ok(await neighbor.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   // Chrome genera el sonido: probamos MediaRecorder, multipart y la edición
   // del borrador sin activar el micrófono físico ni enviar audio a terceros.
@@ -164,7 +172,7 @@ try{
   assert.equal(await neighbor.locator('#draft').inputValue(),'Quiero enviar una caja');
   async function preview(page,prompt){
     await page.locator('#draft').fill(prompt);await page.locator('#send').click();
-    await page.locator('#publish').waitFor();
+    await page.locator('#publish').waitFor().catch(async error=>{throw Error(prompt+' | '+await page.locator('#summary').textContent()+' | '+await page.locator('#feedback').textContent()+' | '+await page.locator('#messages').textContent(),{cause:error});});
   }
   await preview(driver,'Guardar camioneta');await driver.locator('#publish').click();
   await driver.getByText('Vehículo guardado en tu perfil.').waitFor();
@@ -319,12 +327,9 @@ try{
   await neighbor.locator('#operations h3').filter({hasText:'negociación'}).waitFor();
   await driver.locator('#draft').fill('Combiná las solicitudes para mi viaje');
   await driver.locator('#send').click();
-  const liveEconomics=driver.locator('#chat-matches .trip-economics');
   await driver.locator('#messages').getByText(/Estoy comprobando qué solicitudes/).last().waitFor();
-  await liveEconomics.getByRole('table').waitFor();
-  await driver.waitForFunction(()=>Array.from(document.querySelectorAll('#chat-matches .trip-economics label'))
-    .some(label=>label.textContent==='Ingreso proyectado (ARS)'&&label.querySelector('input')?.value==='300'));
-  assert.ok(await liveEconomics.getByLabel('Distancia total (km)').first().getAttribute('readonly')!==null);
+  await driver.locator('#chat-matches').getByText(/Acordado/).first().waitFor();
+  assert.equal(await driver.locator('#chat-matches .trip-economics').count(),0);
   await click(driver,'Aceptar precio');
   await driver.getByLabel('Verifiqué el bulto, el encaje y las restricciones').check();
   await driver.getByLabel('Acepto transportar este contenido parcialmente declarado').check();

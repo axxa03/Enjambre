@@ -129,13 +129,24 @@ async function communityCandidates(db,scope,geometry,now){
 function communityDuplicates(views,data){
   return views.filter(view=>communityActive(view)&&view.category===data.category&&view.subtype===data.subtype&&
     Math.abs(view.observed-data.observed)<=48*communityHour&&communityDistance(view.geometry,data.geometry)<=.35)
-    .map(({id,reference,subtype,status,observed})=>({id,reference,subtype,status,observed}));
+    .map(({id,subtype,status,observed})=>({id,subtype,status,observed}));
 }
-async function communityDetail(db,scope,row,now,admin){
+// La consulta abierta ubica el incidente a escala de zona. Las fotos,
+// indicaciones de acceso y coordenadas originales quedan en el perfil autorizado.
+function communityPublicView(view){
+  const {description,reference,geometry,hasPhoto,verified,...publicFields}=view;
+  const [south,west,north,east]=communityBounds(geometry);
+  const coordinate=(a,b)=>Math.round((a+b)*50)/100;
+  return {...publicFields,description:view.subtype,reference:'Ubicación aproximada',
+    geometry:{type:'Point',coordinates:[coordinate(west,east),coordinate(south,north)]},hasPhoto:false,verified:null};
+}
+async function communityDetail(db,scope,row,now,admin,actor,authorized=false){
   const events=await communityRows(db,'SELECT * FROM community_events WHERE scope=? AND id=? ORDER BY seq',scope,row.id);
   const view=communityView(row,events,now);
   if(view.hidden&&!admin)return communityReply({error:'Aviso no disponible.'},404);
+  const exact=admin||row.actor===actor||authorized;
   const history=events.filter(e=>e.kind!=='moderar'||admin).map(({actor,at,kind,data})=>({actor:actor.slice(0,16),at,kind,...JSON.parse(data)}));
+  if(!exact)return communityReply({...communityPublicView(view),history:history.map(({kind,at})=>({kind,at}))});
   return communityReply({...view,reporter:row.actor.slice(0,16),photo:JSON.parse(row.data).photo,history});
 }
 
@@ -191,13 +202,31 @@ async function communityNotifications(db,env,scope,actor,owner,now){
     const rows=await communityRows(db,`SELECT * FROM community_reports WHERE scope=? AND south<=? AND north>=? AND west<=? AND east>=?
       AND (expires>? OR EXISTS(SELECT 1 FROM community_events e WHERE e.scope=? AND e.id=community_reports.id AND e.expires>?)) ORDER BY at DESC LIMIT 100`,scope,north+lat,south-lat,east+lon,west-lon,now,scope,now);
     for(const view of await communityViews(db,scope,rows,now)){
+      const distanceKm=communityDistance(target.geometry,view.geometry);
       if(!communityActive(view)||view.expires<(target.starts??now)||view.observed>(target.ends??Infinity)||
-        (target.operation&&view.severity==='Informativo')||communityDistance(target.geometry,view.geometry)>target.radius)continue;
-      if(!notifications.has(view.id))notifications.set(view.id,{alert:view,reasons:[],confirmedTrip:false,operations:[]});
+        (target.operation&&view.severity==='Informativo')||distanceKm>target.radius)continue;
+      if(!notifications.has(view.id))notifications.set(view.id,{alert:view,reasons:[],confirmedTrip:false,operations:[],distanceKm:null});
       const item=notifications.get(view.id);
       if(!item.reasons.includes(target.reason))item.reasons.push(target.reason);
       if(target.operation&&!item.operations.includes(target.operation))item.operations.push(target.operation);
+      if(target.operation||target.confirmedTrip)item.distanceKm=Math.round(Math.min(item.distanceKm??Infinity,distanceKm)*10)/10;
+      if(!item.operations.length&&scope!=='armstrong')item.alert=communityPublicView(view);
+      else item.alert=view;
       item.confirmedTrip||=target.confirmedTrip===true;
+    }
+  }
+  // Un aporte nuevo se muestra también al autor aunque no tenga traslados.
+  if(actor&&scope==='real'){
+    const authored=await communityRows(db,`SELECT r.* FROM community_reports r
+      WHERE r.scope=? AND r.actor=? AND EXISTS(SELECT 1 FROM community_events e
+        WHERE e.scope=r.scope AND e.id=r.id AND e.actor<>? AND e.at>?)
+      ORDER BY r.at DESC LIMIT 50`,scope,actor,actor,now-7*24*communityHour);
+    for(const view of await communityViews(db,scope,authored,now)){
+      if(view.hidden)continue;
+      if(!notifications.has(view.id))notifications.set(view.id,{alert:view,reasons:[],confirmedTrip:false,operations:[],distanceKm:null});
+      const item=notifications.get(view.id);
+      item.alert=view;
+      item.reasons.push('Hubo aportes recientes a tu reporte.');
     }
   }
   return [...notifications.values()].sort((a,b)=>b.alert.updated-a.alert.updated);
@@ -212,7 +241,7 @@ export async function communityApi(request,env){
   const admin=!!env.LOGISTICS_ADMIN_TOKEN&&request.headers.get('Authorization')==='Bearer '+env.LOGISTICS_ADMIN_TOKEN;
   if(mode==='admin'&&!admin)return communityReply({error:'Se requiere acceso administrativo.'},403);
   const owner=request.headers.get('X-Notebook')??'';
-  if((request.method!=='GET'&&!admin||['notifications','follows'].includes(mode))&&!communityUuid.test(owner))return communityReply({error:'Falta la credencial de navegador.'},401);
+  if((request.method!=='GET'&&!admin||['notifications','follows','context'].includes(mode))&&!communityUuid.test(owner))return communityReply({error:'Falta la credencial de navegador.'},401);
   const actor=communityUuid.test(owner)?await communityActor(scope,owner):null;
   const now=Date.now();
   await communitySchema(db);
@@ -221,16 +250,29 @@ export async function communityApi(request,env){
   const id=url.searchParams.get('id');
   const row=id?(await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND id=?',scope,id))[0]:null;
   if(request.method==='GET'){
+    if(mode==='context'){
+      const own=await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND actor=? ORDER BY at DESC LIMIT 100',scope,actor);
+      const notifications=await communityNotifications(db,env,scope,actor,owner,now);
+      const mine=(await communityViews(db,scope,own,now)).filter(view=>!view.hidden);
+      const alerts=[...new Map([...mine,...notifications.map(item=>item.alert)].map(view=>[view.id,view])).values()];
+      return communityReply({alerts,policy,nextOffset:null});
+    }
     if(mode==='notifications')return communityReply({notifications:await communityNotifications(db,env,scope,actor,owner,now)});
     if(mode==='follows')return communityReply({follows:(await communityRows(db,'SELECT key,data FROM community_follows WHERE scope=? AND actor=?',scope,actor)).map(({key,data})=>({key,...JSON.parse(data)}))});
-    if(id)return row?communityDetail(db,scope,row,now,mode==='admin'):communityReply({error:'Aviso no disponible.'},404);
+    if(id){
+      if(!row)return communityReply({error:'Aviso no disponible.'},404);
+      const authorized=actor&&row.actor!==actor&&mode!=='admin'&&
+        (await communityNotifications(db,env,scope,actor,owner,now)).some(item=>item.alert.id===id&&item.operations.length);
+      return communityDetail(db,scope,row,now,mode==='admin',actor,authorized);
+    }
     const province=communityNormalize(url.searchParams.get('province')??''),locality=communityNormalize(url.searchParams.get('locality')??'');
     const search=communityNormalize(url.searchParams.get('q')??'');
     const offset=Math.max(0,Math.min(1000000,parseInt(url.searchParams.get('offset'),10)||0));
     const rows=await communityRows(db,`SELECT * FROM community_reports WHERE scope=? AND (?='' OR province=?) AND (?='' OR locality=?)
       ORDER BY at DESC,id LIMIT 101 OFFSET ?`,scope,province,province,locality,locality,offset);
     const all=(await communityViews(db,scope,rows.slice(0,100),now)).filter(view=>mode==='admin'||!view.hidden);
-    const alerts=all.filter(view=>!search||communityNormalize([view.locality,view.province,view.reference,view.description,view.subtype,view.severity].join(' ')).includes(search));
+    const allowed=mode==='admin'?all:all.map(communityPublicView);
+    const alerts=allowed.filter(view=>!search||communityNormalize([view.locality,view.province,view.reference,view.description,view.subtype,view.severity].join(' ')).includes(search));
     return communityReply({alerts,policy,nextOffset:rows.length>100?offset+100:null});
   }
   if(request.method!=='POST')return communityReply({error:'Método inválido.'},405);
@@ -292,7 +334,7 @@ export async function communityApi(request,env){
         if(communityActions.slice(0,3).includes(kind))expires=now+communityDuration(policy,view.category,view.severity,view.estimated,view.subtype);
       }
       await communityRun(db,'INSERT INTO community_events(scope,id,event,actor,kind,at,expires,data) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',scope,id,input.event,eventActor,kind,now,expires,JSON.stringify(detail));
-      return communityDetail(db,scope,row,now,mode==='admin');
+      return communityDetail(db,scope,row,now,mode==='admin',actor);
     }
     if(!['list','check'].includes(mode))throw new CommunityValidation('Operación inválida.');
     if(!communityUuid.test(input.id??''))throw new CommunityValidation('Identificador de reporte inválido.');
@@ -301,19 +343,19 @@ export async function communityApi(request,env){
     const duplicates=communityDuplicates(candidates,data).filter(item=>item.id!==input.id);
     if(mode==='check')return communityReply({duplicates});
     const existing=(await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND id=?',scope,input.id))[0];
-    if(existing)return existing.actor===actor?communityDetail(db,scope,existing,now,false):communityReply({error:'Identificador en uso.'},409);
+    if(existing)return existing.actor===actor?communityDetail(db,scope,existing,now,false,actor):communityReply({error:'Identificador en uso.'},409);
     if(input.associate){
       const match=candidates.find(candidate=>candidate.id===input.associate);
       if(!match||!duplicates.some(item=>item.id===match.id))return communityReply({error:'La coincidencia ya no está disponible.'},409);
       const matched=(await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND id=?',scope,match.id))[0];
       await communityRun(db,'INSERT INTO community_events(scope,id,event,actor,kind,at,expires,data) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',scope,match.id,input.id,actor,data.ongoing?'Sigue ocurriendo':'Está solucionado',now,data.ongoing?expires:null,JSON.stringify({note:data.description,photo:data.photo,geometry:data.geometry,observed:data.observed}));
-      return communityDetail(db,scope,matched,now,false);
+      return communityDetail(db,scope,matched,now,false,actor);
     }
     if(duplicates.length&&input.separate!==true)return communityReply({error:'Hay avisos similares. Elegí asociar el reporte o publicarlo por separado.',duplicates},409);
     const bounds=communityBounds(data.geometry);
     await communityRun(db,'INSERT INTO community_reports VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',scope,input.id,actor,JSON.stringify(data),now,expires,...bounds,communityNormalize(data.province),communityNormalize(data.locality));
     const saved=(await communityRows(db,'SELECT * FROM community_reports WHERE scope=? AND id=?',scope,input.id))[0];
-    return saved.actor===actor?communityDetail(db,scope,saved,now,false):communityReply({error:'Identificador en uso.'},409);
+    return saved.actor===actor?communityDetail(db,scope,saved,now,false,actor):communityReply({error:'Identificador en uso.'},409);
   }catch(error){
     // Los errores de SQLite pueden contener detalles del esquema y no deben
     // cruzar el límite HTTP; sólo exponemos las validaciones propias.

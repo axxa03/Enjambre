@@ -30,8 +30,8 @@ try{
   assert.equal(result.calls[0].messages.at(-1).model,undefined);
   const rules=result.calls[0].messages[0].content;
   assert.match(rules,/turno de 20 minutos.*acuerdo de ambas partes/);
-  assert.match(rules,/x2 dentro del corredor de 2 km.*x4 fuera/);
-  assert.match(rules,/entregar y retomar el recorrido cuesta x3/);
+  assert.match(rules,/importe final/);
+  assert.doesNotMatch(rules,/x2|x4|x3/);
   assert.match(rules,/urgencia de la demo es Normal/);
   assert.doesNotMatch(rules,/siguen pendientes/);
   const preview=await run([completion('{"missing":"¿Cuánto pesa?"}')],'/api/preview');

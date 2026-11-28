@@ -3,9 +3,13 @@ import {validatePolicy} from './tariffs.mjs';
 
 // Protección independiente del alias público. El secreto llega del entorno y
 // se mantiene en memoria durante la visita; no se inserta en el HTML ni URLs.
-export async function adminApi(request,env){
+export function isLogisticsAdmin(request,env){
   const token=request.headers.get('Authorization')??'';
-  if(!env.LOGISTICS_ADMIN_TOKEN||token!=='Bearer '+env.LOGISTICS_ADMIN_TOKEN)return bookingError('Se requiere acceso administrativo.',403);
+  return Boolean(env.LOGISTICS_ADMIN_TOKEN&&token==='Bearer '+env.LOGISTICS_ADMIN_TOKEN);
+}
+
+export async function adminApi(request,env){
+  if(!isLogisticsAdmin(request,env))return bookingError('Se requiere acceso administrativo.',403);
   const db=env.DB;await ensureBookings(db);
   if(request.method==='POST'){
     let policy;

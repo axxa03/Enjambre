@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {individualDistance,outsideMeters} from '../worker/detours.mjs';
-import {transportQuote,demoPolicy,validatePolicy} from '../worker/tariffs.mjs';
+import {transportQuote,quoteArmstrongScenario,demoPolicy,validatePolicy} from '../worker/tariffs.mjs';
 import {addressSearch} from '../worker/routes.mjs';
-import {armstrongQuotes,compareTripCosts} from '../public/trip-economics.js';
+import {compareTripCosts} from '../worker/trip-economics-ui.mjs';
 import {readFileSync} from 'node:fs';
 
 const trip={vehicle:{fuel:'gasoil',litersPer100Km:10,maxKg:1000,volumeM3:10},baseDistanceM:100000,baseGeometry:[[0,0],[1,0]]};
@@ -17,6 +17,9 @@ assert.equal(quote(10000,0,0).amount,12000);
 assert.equal(quote(0,0,0).amount,10000);
 assert.equal(quote(3000,1000,0).additional,1000);
 assert.equal(quote(0,0,4000).additional,1200);
+const custom=validatePolicy({...rate,baseMultiplier:1.1,zoneFactors:{inside:3,outside:5,delivery:2},loadConsumptionFactor:.2});
+const configuredQuote=transportQuote(trip,{kg:500,volume:5},{originalMeters:100000,inside:10000,outside:0,delivery:0},custom);
+assert.equal(configuredQuote.amount,14300);
 // Un saldo total negativo aún puede ser una mejora frente al viaje personal.
 const inputs={price:2506,consumption:[10,12,14],depreciation:100,soloKm:[30,0,0],orderKm:[30,0,10],income:12000};
 const comparison=compareTripCosts(inputs);
@@ -27,11 +30,13 @@ assert.equal(comparison.improvement,7491.6);
 assert.equal(compareTripCosts({...inputs,income:3000}).improvement,-1508.4);
 const armstrong=JSON.parse(readFileSync(new URL('../public/armstrong.json',import.meta.url),'utf8'));
 const original=armstrong.scenarios.door.base.distance;
-const dirt=armstrong.economics.unpavedMeters.solo;
+const sample=JSON.parse(readFileSync(new URL('../worker/armstrong-economics.json',import.meta.url),'utf8'));
+assert.equal(armstrong.economics,undefined);
+const dirt=sample.unpavedMeters.solo;
 const baseKm=[(original-dirt)/1000,0,dirt/1000];
-const doorQuotes=armstrongQuotes(armstrong.economics,'door',baseKm,inputs.price,inputs.consumption);
+const doorQuotes=quoteArmstrongScenario(sample,{...inputs,soloKm:baseKm,scenario:'door',fuel:'gasoil'},rate);
 assert.deepEqual(doorQuotes.map(order=>order.amount),[20601.15,15686.62,12039.13]);
-const pickupQuotes=armstrongQuotes(armstrong.economics,'neighbor',baseKm,inputs.price,inputs.consumption);
+const pickupQuotes=quoteArmstrongScenario(sample,{...inputs,soloKm:baseKm,scenario:'neighbor',fuel:'gasoil'},rate);
 assert.deepEqual(pickupQuotes.map(order=>order.amount),[20601.15,15686.62,10831.42]);
 assert.equal(pickupQuotes[2].delivery,0);
 const k=1/111195;

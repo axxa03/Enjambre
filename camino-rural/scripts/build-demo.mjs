@@ -8,6 +8,8 @@ const changelog=renderChangelog(version);
 // Embed the logo so the Worker and local runner serve the same asset without relying on Postimages.
 const logo=readFileSync('public/enjambre-rural.png').toString('base64');
 const inter=readFileSync('public/inter-latin.woff2').toString('base64');
+const armstrong=JSON.parse(read('public/armstrong.json').replace(/^\uFEFF/,''));
+const armstrongEconomics=JSON.parse(read('worker/armstrong-economics.json'));
 const html=versioned('public/demo.html'), js=read('public/demo.js');
 // Bundle the same assets for local Node and the hosted Worker, without exposing env to browsers.
 mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
@@ -33,7 +35,26 @@ export default {async fetch(request,env){
  if(path==='/api/trip-plan')return tripPlanApi(request,env);
  if(path==='/api/bookings')return bookingApi(request,env);
  if(path==='/operations.js')return new Response(${JSON.stringify(read('public/operations.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
- if(path==='/trip-economics.js')return new Response(${JSON.stringify(read('public/trip-economics.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
+ if(path.startsWith('/api/admin/economics/')||path==='/api/admin/economics.js'){
+   if(!isLogisticsAdmin(request,env))return bookingError('Se requiere acceso administrativo.',403);
+   const headers={'Cache-Control':'no-store'};
+   const sample=${JSON.stringify({...armstrong,economics:armstrongEconomics})};
+   if(path==='/api/admin/economics.js'&&request.method==='GET')return new Response(${JSON.stringify(read('worker/trip-economics-ui.mjs'))},{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+   if(path==='/api/admin/economics/trip'){
+     const response=await combinationsApi(request,env,true);
+     response.headers.set('Cache-Control','no-store');
+     return response;
+   }
+   if(path.endsWith('/sample')&&request.method==='GET')return Response.json(sample,{headers});
+   if(path.endsWith('/quote')&&request.method==='POST'){
+     await ensureBookings(env.DB);
+     const policy=await currentPolicy(env.DB);
+     try{return Response.json(quoteArmstrongScenario(sample.economics,await request.json(),policy),{headers});}
+     catch(error){return bookingError(error.message);}
+   }
+   return new Response('No encontrado',{status:404});
+ }
+
  if(path==='/api/address')return addressSearch(request,env);
  if(path==='/api/route')return roadRoute(request,env);
  if(path==='/api/vehicles')return vehicles(request,env);
@@ -43,7 +64,8 @@ export default {async fetch(request,env){
  if(path==='/api/history'||path==='/api/chat')return recordedChat(request,env,path);
  if(path==='/api/preview'||path==='/api/voz')return groq(request,env,path);
  if(path==='/')return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
- if(path==='/armstrong.json')return Response.json(${JSON.stringify(JSON.parse(read('public/armstrong.json').replace(/^\\uFEFF/,'')))});
+ if(path==='/armstrong.json')return Response.json(${JSON.stringify(armstrong)});
+ if(path==='/armstrong-activity.js')return new Response(${JSON.stringify(read('public/armstrong-activity.js'))},{headers:{'content-type':'text/javascript; charset=utf-8'}});
  if(path==='/demo.js')return new Response(js,{headers:{'content-type':'text/javascript; charset=utf-8'}});
  return new Response('No encontrado',{status:404});
 }};`);

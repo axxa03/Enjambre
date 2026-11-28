@@ -46,10 +46,14 @@ export function configuredFuelReference(vehicle,policy){
 export function transportQuote(trip,order,route,policy){
   const fuelReference=configuredFuelReference(trip.vehicle,policy);
   if(!fuelReference)return {amount:null,condition:'Falta configurar el precio por litro de '+trip.vehicle.fuel+'.'};
-  const perKm=trip.vehicle.litersPer100Km/100*fuelReference.price;
-  const base=route.originalMeters/1000*perKm;
-  const additional=(2*route.inside+4*route.outside+3*route.delivery)/1000*perKm;
   const occupation=Math.max(order.kg/trip.vehicle.maxKg,order.volume/trip.vehicle.volumeM3);
+  const perKm=trip.vehicle.litersPer100Km/100*fuelReference.price;
+  const base=route.originalMeters/1000*perKm*policy.baseMultiplier;
+  // El consumo extra por ocupación aplica al viaje con la carga. La base
+  // personal conserva el consumo declarado sin este ajuste.
+  const loadedPerKm=perKm*(1+occupation*policy.loadConsumptionFactor);
+  const {inside,outside,delivery}=policy.zoneFactors;
+  const additional=(route.inside*inside+route.outside*outside+route.delivery*delivery)/1000*loadedPerKm;
   const restrictions=(trip.vehicle.restrictions??[]).reduce((sum,r)=>sum+(policy.restrictionFees?.[r]??0),0);
   const subtotal=base+additional+order.kg*policy.perKg+order.volume*policy.perM3+occupation*policy.occupationFee+restrictions+policy.surcharge;
   // El piso administrativo ajusta la cotización inicial. El mínimo del
@@ -57,4 +61,27 @@ export function transportQuote(trip,order,route,policy){
   const beforeMinimum=subtotal*policy.urgency.Normal;
   const amount=Math.round(Math.max(beforeMinimum,policy.minimum??0)*100)/100;
   return {amount,base,additional,perKm,distances:route,fuelReference};
+}
+
+// El recorrido de ejemplo tiene retiros en la parada base. Usamos un consumo
+// medio ponderado por superficie para cotizar con el mismo motor operativo.
+export function quoteArmstrongScenario(sample,input,policy){
+  const {scenario,soloKm,consumption,price,fuel}=input??{};
+  const triple=(list,test)=>Array.isArray(list)&&list.length===3&&list.every(v=>Number.isFinite(v)&&test(v));
+  if(!['door','neighbor'].includes(scenario)||!['nafta','gasoil'].includes(fuel)||
+    !triple(soloKm,v=>v>=0)||!triple(consumption,v=>v>0)||!Number.isFinite(price)||price<=0)throw Error('Revisá las distancias, el consumo y el precio.');
+  const km=soloKm.reduce((total,value)=>total+value,0);
+  if(!km)throw Error('Ingresá una distancia mayor a cero.');
+  const litersPer100Km=soloKm.reduce((sum,segment,i)=>sum+(segment/km)*consumption[i],0);
+  const trip={vehicle:{fuel,litersPer100Km,maxKg:1000,volumeM3:5}};
+  // Las dimensiones de ejemplo se usan solamente si la política tiene recargos por carga.
+  const simulationPolicy={...policy,fuelPrices:{...policy.fuelPrices,[fuel]:price}};
+  return sample.orders.map(order=>{
+    const meters=km*1000;
+    const delivery=scenario==='neighbor'&&order.id==='molino'?0:Math.max(0,order.individualMeters-meters);
+    const quote=transportQuote(trip,{kg:order.kg??0,volume:order.volume??0},
+      {originalMeters:meters,inside:0,outside:0,delivery},simulationPolicy);
+    const round=value=>Math.round(value*100)/100;
+    return {...order,base:round(quote.base),delivery:round(quote.additional),amount:quote.amount};
+  });
 }

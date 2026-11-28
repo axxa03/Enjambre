@@ -1,0 +1,27 @@
+{
+  "orders": [
+    {
+      "id": "esperanza",
+      "name": "La Esperanza",
+      "cargo": "Repuesto para la sembradora",
+      "individualMeters": 40863.710514500344
+    },
+    {
+      "id": "aromos",
+      "name": "Los Aromos",
+      "cargo": "Dos bolsas de alimento balanceado",
+      "individualMeters": 36112.00814067364
+    },
+    {
+      "id": "molino",
+      "name": "El Molino",
+      "cargo": "Caja de mercadería",
+      "individualMeters": 32585.364758496646
+    }
+  ],
+  "unpavedMeters": {
+    "solo": 29510.709695052712,
+    "door": 47168.66275432916,
+    "neighbor": 43603.71974130974
+  }
+}

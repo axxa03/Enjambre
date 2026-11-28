@@ -150,7 +150,7 @@ async function priceOffer(db,env,trip,order,individual,policy,saveBase=true){
 export async function previewTripQuote(db,env,trip,order,policy){
   const {plan,individual}=await assess(db,env,trip,order,policy);
   const quote=await priceOffer(db,env,trip,order,individual,policy,false);
-  return {amount:quote.amount,condition:quote.condition,starts:trip.starts,origin:trip.origin,destination:trip.destination,
+  return {amount:quote.amount,condition:quote.amount==null?"Precio a convenir.":undefined,starts:trip.starts,origin:trip.origin,destination:trip.destination,
     extraKm:(quote.distances?quote.distances.inside+quote.distances.outside+quote.distances.delivery:individual.extraMeters)/1000,
     deliveryAt:plan.stops.find(stop=>stop.orderId===order.id&&stop.label==='Entrega')?.arrival};
 }
@@ -245,7 +245,7 @@ export async function bookingApi(request,env){
       if(!visible)return bookingError('El viaje o el pedido cambió. Volvé a consultar la oferta.',409);
       if(visible.expires<=Date.now())return bookingError('Venció esta oferta inicial. Podés continuar con otros viajantes.',409);
       const quote=JSON.parse(visible.value);
-      if(input.action==='consultar')return bookingResult({quote,expires:visible.expires,
+      if(input.action==='consultar')return bookingResult({quote:{amount:quote.amount,condition:quote.amount==null?"Precio a convenir.":undefined},expires:visible.expires,
         // El vecino compara su propia entrega. La recaudación, las paradas y
         // los horarios de otros participantes siguen dentro del servidor.
         deliveryAt:plan.stops.find(s=>s.orderId===order.id&&s.label==='Entrega')?.arrival,

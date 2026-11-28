@@ -37,9 +37,10 @@ async function session(){
   get('layer').value='all';
   // Ejecutar los handlers servidos al navegador con el Worker y SQLite reales.
   // Sólo se sustituyen el DOM, el GPS y el mapa, que no intervienen al escribir.
+  const notebook=crypto.randomUUID();
   vm.runInNewContext(source,{document:{getElementById:get,createElement:()=>new Element()},
     Option:Element,history:{replaceState(){}},location:{href:'https://local/caminos'},
-    localStorage:{getItem:()=>null,setItem(){}},setInterval(){},window:{},crypto,URL,URLSearchParams,fetch:request});
+    localStorage:{getItem:()=>notebook,setItem(){}},setInterval(){},window:{},crypto,URL,URLSearchParams,fetch:request});
   const tick=()=>new Promise(resolve=>setTimeout(resolve,10));
   await tick();
   async function send(value){
@@ -48,7 +49,8 @@ async function session(){
     await tick();
     assert.equal(get('status').textContent,'','Error en el chat tras «'+value+'»');
   }
-  return {get,send};
+  const own=async()=> (await (await request('/api/community?mode=context',{headers:{'X-Notebook':notebook}})).json()).alerts;
+  return {get,send,own};
 }
 const alertCases=[
  ['Inundación','camino','Inundación','Camino cortado','Hay agua por todos lados, el camino está inundado y no se puede pasar'],
@@ -76,7 +78,7 @@ const rows=async()=> (await (await request('/api/community')).json()).alerts;
 const failures=[];
 for(const [label,category,subtype,level,phrasing] of alertCases){
   serial++;
-  const {get,send}=await session();
+  const {get,send,own}=await session();
   const lat=(-31-serial*.05).toFixed(3),lon=(-60-serial*.05).toFixed(3);
   const region=serial%2===0?'Armstrong, Santa Fe':'Río Cuarto, Córdoba';
   const subject=serial%3===0?'el acceso al campo '+serial:'el camino hacia el campo '+serial;
@@ -98,7 +100,7 @@ for(const [label,category,subtype,level,phrasing] of alertCases){
     await send('Sí');
     assert.equal((await rows()).length,before,'Una afirmación ambigua no publica');
     await send('Confirmo la publicación');
-    const published=(await rows()).filter(row=>row.description===report);
+    const published=(await own()).filter(row=>row.description===report);
     assert.equal(published.length,1,'Debe aparecer exactamente un aviso persistido');
     const [saved]=published;
     assert.equal(saved.category,category);
