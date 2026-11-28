@@ -31,6 +31,10 @@ globalThis.fetch=async(uri,opts)=>{
   }
   if(url.hostname==='ia.invalid'){
     const messages=JSON.parse(opts.body).messages, prompt=messages.at(-1).content;
+    if(prompt==='Viaje de prueba a Los Aromos'||prompt==='Pedido nuevo de El Molino'){
+      if(prompt==='Pedido nuevo de El Molino')assert.equal(messages.length,2,'El chat nuevo debe enviar solo el prompt y el mensaje nuevo');
+      return Response.json({choices:[{message:{content:'Recibido: '+prompt},finish_reason:'stop'}]});
+    }
     let data;
     if(prompt==='Guardar camioneta')data={kind:'vehiculo',vehicle};
     else if(prompt==='Ofrecer viaje'){
@@ -84,6 +88,20 @@ try{
   }
   const driver=await profile(1100), neighbor=await profile(390);
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
+  const initialChat=await neighbor.locator('#chat-code').innerText();
+  await neighbor.locator('#draft').fill('Viaje de prueba a Los Aromos');
+  await click(neighbor,'Enviar mensaje');
+  await neighbor.getByText(/Recibido: Viaje de prueba a Los Aromos/).waitFor();
+  const notebookKey=await neighbor.evaluate(()=>localStorage.getItem('camino.notebook'));
+  await neighbor.locator('#draft').fill('Borrador descartado');
+  await Promise.all([neighbor.waitForEvent('load'),click(neighbor,'Nuevo chat')]);
+  assert.notEqual(await neighbor.locator('#chat-code').innerText(),initialChat);
+  assert.equal(await neighbor.locator('#draft').inputValue(),'');
+  assert.equal(await neighbor.locator('#messages').innerText(),'');
+  assert.equal(await neighbor.evaluate(()=>localStorage.getItem('camino.notebook')),notebookKey);
+  await neighbor.locator('#draft').fill('Pedido nuevo de El Molino');
+  await click(neighbor,'Enviar mensaje');
+  await neighbor.getByText(/Recibido: Pedido nuevo de El Molino/).waitFor();
   const simulation=neighbor.locator('#simulador');
   await simulation.getByRole('table').waitFor();
   assert.match(await simulation.getByRole('status').innerText(),/7\.491,60.*más/);

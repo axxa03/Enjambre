@@ -5,6 +5,8 @@ El dictado permite grabar hasta 10 minutos y terminar manualmente antes. Se soli
 
 La conversación aparece antes del mapa tanto en teléfono como en computadora. Enter envía el mensaje; Shift+Enter agrega una línea. El bloqueo compartido del botón y el teclado evita duplicados y envíos mientras se restaura el historial.
 
+**Nuevo chat** descarta el borrador y la vista previa locales y abre otra conversación, con su propio código. Los avisos, los vehículos y el historial técnico de la conversación anterior conservan su almacenamiento habitual.
+
 La intención se interpreta con el modelo desde el historial: necesitar un traslado es pedido; ofrecer capacidad en un recorrido propio es oferta. Mencionar un vehículo o tener un bulto para enviar no alcanza para inferir una oferta. El asistente reconoce el rol en su respuesta y pregunta si hay ambigüedad. La extracción para publicar aplica las mismas reglas; no se publica automáticamente y el mapa de ejemplo sigue siendo independiente de la conversación. La detección depende de la respuesta del modelo y requiere un proveedor de texto configurado.
 
 Desde esta carpeta, con Node 22 o posterior, ejecutá `node scripts/demo-local.mjs` y abrí http://127.0.0.1:4187. No hace falta instalar paquetes. Para chat y voz locales, la configuración predeterminada usa el secreto GROQ_API_KEY. En Sites se configura como secreto de ejecución.
@@ -28,6 +30,7 @@ La vista previa se conserva en el navegador con una clave vinculada a la convers
 Al marcar los dos puntos de un viaje, la misma vista previa consulta y dibuja la ruta base por caminos. Si se activa el regreso, incluye ambos tramos. Durante una caída del proveedor se pueden guardar los puntos y la ruta se verifica antes de cotizar.
 
 La vista previa de una oferta muestra el límite del vehículo, la ocupación por sector y el espacio libre en kilos y metros cúbicos. La carga propia de un sector cerrado consume capacidad global. El servidor aplica la misma regla al preparar el borrador y al publicar.
+
 
 El índice 1 del viaje es la parada de compras: la comparación base debe conservarla incluso cuando salida y regreso coinciden. Quitar entregas no elimina esa parada. Arrastrar el origen mueve también el regreso si ambos seguían coincidiendo. El radio máximo de ajuste de OSRM es 75 m para impedir que un clic en medio del campo se convierta silenciosamente en una parada sobre una ruta distante. El modo de retiro por vecino es una alternativa manual de demostración, sin asignación automática de pedidos.
 

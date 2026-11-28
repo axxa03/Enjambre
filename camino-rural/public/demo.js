@@ -240,6 +240,16 @@ el('draft').value=localStorage.getItem(draftKey)||'';
 el('draft').oninput=()=>localStorage.setItem(draftKey,el('draft').value);
 
 const previewKey='camino.preview.v1.'+conversation;
+el('new-chat').onclick=()=>{
+  // Reload invalidates pending chat, dictation and preview callbacks together.
+  // The notebook stays the same because it owns saved vehicles and notices.
+  const next=crypto.randomUUID();
+  localStorage.removeItem(draftKey);
+  localStorage.removeItem(previewKey);
+  sessionStorage.setItem('camino.chat',next);
+  localStorage.setItem('camino.chat',next);
+  window.location.reload();
+};
 let previewSummary='';
 let restoringPreview=false;
 function previewFields(){
