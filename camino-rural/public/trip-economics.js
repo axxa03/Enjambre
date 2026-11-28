@@ -76,7 +76,11 @@ function scenarioFields(parent, title, total, earth, locked) {
 
 function distances({distance, gravel, dirt, asphalt}) {
   const paved = distance.valueAsNumber - gravel.valueAsNumber - dirt.valueAsNumber;
-  if (paved < -1e-9) throw Error('Ripio y tierra juntos superan la distancia total de un escenario.');
+  if (paved < -1e-9) {
+    gravel.setAttribute('aria-invalid', 'true');
+    dirt.setAttribute('aria-invalid', 'true');
+    throw Error('Ripio y tierra juntos superan la distancia total de un escenario.');
+  }
   asphalt.textContent = 'Asfalto estimado · ' + number.format(Math.max(0, paved)) + ' km';
   return [Math.max(0, paved), gravel.valueAsNumber, dirt.valueAsNumber];
 }
@@ -183,7 +187,16 @@ export function renderTripEconomics(parent, context, armstrong) {
   function update() {
     try {
       breakdown.replaceChildren();
-      if ([...form.querySelectorAll('input')].some(input => !input.validity.valid || !Number.isFinite(input.valueAsNumber))) {
+      // Un cambio en una distancia puede corregir otra. Volvemos a marcar todos
+      // los campos desde cero antes de comprobar los límites entre entradas.
+      let hasInvalidFields = false;
+      for (const input of form.querySelectorAll('input')) {
+        const invalid = !input.validity.valid || !Number.isFinite(input.valueAsNumber);
+        if (invalid) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+        hasInvalidFields ||= invalid;
+      }
+      if (hasInvalidFields) {
         throw Error('Completá los importes y distancias con valores válidos. El precio y los consumos deben ser positivos.');
       }
       const soloKm = distances(solo), orderKm = distances(orders);

@@ -1,4 +1,10 @@
 const el = id => document.getElementById(id);
+// La región anuncia el texto y toma su color del estado, incluso tras un reintento.
+function setNotice(id, text, state = 'neutral') {
+  const notice = el(id);
+  notice.dataset.state = state;
+  notice.textContent = text;
+}
 // Pins represent building clusters identified in the satellite image. Routed stops use separate road coordinates.
 // Property names and requests are fictional. Keep coordinates/order aligned with armstrong.json.
 const properties = [
@@ -81,7 +87,7 @@ function setupMap() {
       points[i]=[pos.lat,pos.lng]; draw();
     });});
     el('undo').disabled=points.length<=3;
-    el('result').textContent='Calculá para comparar distancia y tiempo.';
+    setNotice('result','Calculá para comparar distancia y tiempo.','info');
   }
   function reset(){scenario=el('scenario').value;points=structuredClone(scenarios[scenario].points);el('scenario-detail').textContent=scenarios[scenario].description;map.fitBounds([...points,...properties.map(p=>p.point)],{padding:[40,40]});draw();}
   el('scenario').onchange=()=>{reset();el('calculate').click();};
@@ -90,7 +96,7 @@ function setupMap() {
     if(mode==='start'){if(JSON.stringify(points.at(-1))===JSON.stringify(points[0]))points[points.length-1]=p;points[0]=p;}
     else if(mode==='end')points[points.length-1]=p;
     else if(points.length<13)points.splice(-1,0,p);
-    else {el('result').textContent='La muestra admite hasta diez paradas además del pueblo.';return;}
+    else {setNotice('result','La muestra admite hasta diez paradas además del pueblo.','warning');return;}
     draw();
   });
   el('undo').onclick=()=>{if(points.length>3){points.splice(-2,1);draw();}}; el('reset').onclick=reset; reset();
@@ -111,7 +117,7 @@ function setupMap() {
   el('calculate').onclick=async()=>{
     if(busy)return;busy=true;el('calculate').disabled=true;
     const current=revision, stops=structuredClone(points);
-    el('result').textContent='Consultando OSRM…';
+    setNotice('result','Consultando OSRM…','loading');
     try {
       let base, full, saved=false;
       // The curated graph excludes numbered routes. OSRM is only used for edited trips.
@@ -132,13 +138,13 @@ function setupMap() {
       lines.clearLayers();L.geoJSON(base.geometry,{style:{color:'var(--chart-5)',weight:8,dashArray:'8 8'}}).addTo(lines);
       const layer=L.geoJSON(full.geometry,{style:{color:'var(--chart-1)',weight:4}}).addTo(lines);
       map.fitBounds(layer.getBounds(),{padding:[28,28]});
-      el('result').textContent=(saved?'Caminos rurales y calles de Armstrong · ':'')+'Ida y vuelta sin entregas · '+summary(base)+' | Con entregas · '+summary(full)+' | Diferencia · '+summary({distance:full.distance-base.distance,duration:full.duration-base.duration})+' · Tiempo estimado. El tramo interno de cada campo queda fuera del cálculo.';
-    }catch(e){if(current===revision)el('result').textContent=e.message.startsWith('OSRM')?e.message:'No se pudo conectar con OSRM. Intentá nuevamente.';}
+      setNotice('result',(saved?'Caminos rurales y calles de Armstrong · ':'')+'Ida y vuelta sin entregas · '+summary(base)+' | Con entregas · '+summary(full)+' | Diferencia · '+summary({distance:full.distance-base.distance,duration:full.duration-base.duration})+' · Tiempo estimado. El tramo interno de cada campo queda fuera del cálculo.','success');
+    }catch(e){if(current===revision)setNotice('result',e.message.startsWith('OSRM')?e.message:'No se pudo conectar con OSRM. Intentá nuevamente.','error');}
     finally{busy=false;el('calculate').disabled=false;}
   };
   el('calculate').click();
 }
-if(window.L)setupMap();else{el('result').textContent='No se pudo cargar el mapa. Revisá tu conexión.';el('calculate').disabled=true;}
+if(window.L)setupMap();else{setNotice('result','No se pudo cargar el mapa. Revisá tu conexión.','error');el('calculate').disabled=true;}
 const history=[];
 async function ask(path,options){const r=await fetch('/api/'+path,options);const d=await r.json();if(!r.ok)throw Error(d.error);return path==='chat'?d:d.text;}
 function renderChat(){
@@ -157,18 +163,12 @@ function renderChat(){
   }
   container.scrollTop=container.scrollHeight;
 }
-// La misma región anuncia el progreso del chat y el dictado a lectores de pantalla.
-function chatFeedback(text,state='neutral'){
-  const feedback=el('feedback');
-  feedback.dataset.state=state;
-  feedback.textContent=text;
-}
 el('send').onclick=async()=>{
   // El botón y Enter comparten este bloqueo: no enviar durante la restauración
   // del historial ni duplicar una solicitud mientras el servidor responde.
   if(el('send').disabled)return;
   const content=el('draft').value.trim();if(!content)return;
-  el('send').disabled=true;chatFeedback('Consultando…','loading');
+  el('send').disabled=true;setNotice('feedback','Consultando…','loading');
   try{
     const user={role:'user',content};
     const answer=await ask('chat',{method:'POST',headers:{...chatHeaders,'Content-Type':'application/json'},body:JSON.stringify([...(savedFleet?.length?[{role:'user',content:'Fichas de vehículos del perfil: '+JSON.stringify(savedFleet)}]:[]),...history,user].map(({role,content})=>({role,content})))});
@@ -176,8 +176,8 @@ el('send').onclick=async()=>{
     // Una respuesta tardía del chat tampoco debe borrar un nuevo dictado.
     if(el('draft').value.trim()===content){el('draft').value='';el('draft').oninput();}
     renderChat();
-    el('messages').scrollTop=el('messages').scrollHeight;chatFeedback('','neutral');
-  }catch(e){chatFeedback(e.message,'error');}finally{el('send').disabled=false;}
+    el('messages').scrollTop=el('messages').scrollHeight;setNotice('feedback','','neutral');
+  }catch(e){setNotice('feedback',e.message,'error');}finally{el('send').disabled=false;}
 };
 el('draft').onkeydown=event=>{
   // IME usa Enter para confirmar caracteres; Shift+Enter conserva el salto de línea.
@@ -199,7 +199,7 @@ el('mic').onclick=async()=>{
     const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
     const timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},recordingLimitMs);
     rec.onstop=async()=>{
-      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());el('mic').disabled=true;el('mic').textContent='Grabar audio';chatFeedback('Transcribiendo…','loading');
+      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());el('mic').disabled=true;el('mic').textContent='Grabar audio';setNotice('feedback','Transcribiendo…','loading');
       try{const form=new FormData();const ext=rec.mimeType.includes('mp4')?'mp4':rec.mimeType.includes('ogg')?'ogg':'webm';
         const audio=new Blob(chunks,{type:rec.mimeType});
         if(audio.size>recordingLimitBytes)throw Error('El audio supera los 8 MB. Grabá uno más corto.');
@@ -211,11 +211,11 @@ el('mic').onclick=async()=>{
           const separator=draft.value && !/\s$/.test(draft.value) ? ' ' : '';
           draft.value=draft.value+separator+transcript;draft.oninput();
         }
-        chatFeedback('Revisá el texto y presioná Enviar.','success');}
-      catch(e){chatFeedback(e.message,'error');}finally{el('mic').disabled=false;}
+        setNotice('feedback','Revisá el texto y presioná Enviar.','success');}
+      catch(e){setNotice('feedback',e.message,'error');}finally{el('mic').disabled=false;}
     };
-    rec.start();el('mic').textContent='Terminar grabación';el('mic').disabled=false;chatFeedback('Grabando… Podés hablar hasta 10 minutos. Tocá Terminar grabación cuando quieras.','info');
-  }catch{stream?.getTracks().forEach(t=>t.stop());el('mic').disabled=false;chatFeedback('Habilitá el micrófono desde HTTPS o localhost.','error');}
+    rec.start();el('mic').textContent='Terminar grabación';el('mic').disabled=false;setNotice('feedback','Grabando… Podés hablar hasta 10 minutos. Tocá Terminar grabación cuando quieras.','info');
+  }catch{stream?.getTracks().forEach(t=>t.stop());el('mic').disabled=false;setNotice('feedback','Habilitá el micrófono desde HTTPS o localhost.','error');}
 };
 
 // Random per-browser capability. The server never lists private notices by a user-supplied name.
@@ -236,7 +236,7 @@ async function restoreChat(){
     const data=await response.json();
     history.push(...data.messages);
     renderChat();
-  }catch{chatFeedback('No se pudo recuperar el historial. Recargá para reintentar.','error');}
+  }catch{setNotice('feedback','No se pudo recuperar el historial. Recargá para reintentar.','error');}
   finally{el('send').disabled=false;}
 }
 restoreChat();
@@ -294,9 +294,9 @@ function restorePreview(){
         el('return-to-start').onchange();
       }
       for(const [key,point] of Object.entries(coordinates??{}))setNoticePoint(key,...point);
-      el('location-status').textContent='';
+      setNotice('location-status','');
     }
-    el('summary').textContent=previewSummary;
+    setNotice('summary',previewSummary,'info');
     el('discard-preview').hidden=false;
     el('publish').textContent=isVehicle?'Guardar vehículo':'Publicar aviso';
     el('publish').disabled=!isVehicle;
@@ -388,17 +388,18 @@ async function fleetContext(messages){
   return [{role:'user',content:'Mis fichas guardadas para referencia: '+JSON.stringify(vehicles)},...messages];
 }
 el('discard-preview').onclick=()=>{
-  pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='Vista previa cancelada. Podés corregir los datos en el chat.';
+  pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;setNotice('summary','Vista previa cancelada. Podés corregir los datos en el chat.','info');
 };
 el('preview').onclick=async()=>{
   pending=null;savePreview();el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;
   const messages=el('draft').value.trim()?[...history,{role:'user',content:el('draft').value.trim()}]:history;
-  if(!messages.length){el('summary').textContent='Contá qué necesitás llevar o qué viaje ofrecés.';return;}
+  if(!messages.length){setNotice('summary','Contá qué necesitás llevar o qué viaje ofrecés.','warning');return;}
   el('preview').disabled=true;
+  setNotice('summary','Preparando vista previa…','loading');
   try{
     const raw=await ask('preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await fleetContext(messages))});
     const data=JSON.parse(raw.replace(/^\s*```(?:json)?|```\s*$/g,''));
-    if(data.missing){el('summary').textContent=data.missing;return;}
+    if(data.missing){setNotice('summary',data.missing,'warning');return;}
     pending={...data,id:crypto.randomUUID()};
     // El modelo puede omitir datos aun cuando devuelve JSON bien formado.
     // Pedir una aclaración antes de presentar una ficha imposible de guardar.
@@ -410,7 +411,7 @@ el('preview').onclick=async()=>{
       const v=data.vehicle;
       el('summary').textContent=[v.name,v.brand,v.model,v.type,v.year,v.fuel,v.litersPer100Km+' L/100 km',v.maxKg+' kg',v.volumeM3+' m³',
         [v.lengthM,v.widthM,v.heightM].join(' × ')+' m',...v.compartments.map(c=>c.name+' ('+c.maxKg+' kg, '+c.volumeM3+' m³'+(c.lengthM!=null?', interior '+[c.lengthM,c.widthM,c.heightM].join(' × ')+' m':'')+')'),...v.restrictions,...(v.equipment??[]),...(v.excludedCargo??[]).map(c=>'Excluye '+c)].filter(Boolean).join(' · ');
-      previewSummary=el('summary').textContent;savePreview();
+      previewSummary=el('summary').textContent;setNotice('summary',previewSummary,'info');savePreview();
       el('discard-preview').hidden=false;el('publish').textContent='Guardar vehículo';el('publish').disabled=false;el('publish').hidden=false;return;
     }
     el('publish').textContent='Publicar aviso';
@@ -441,9 +442,9 @@ el('preview').onclick=async()=>{
     const contextLabels={originJurisdiction:'Jurisdicción de origen',destinationJurisdiction:'Jurisdicción de destino',flexibility:'Flexibilidad',requestType:'Tipo de pedido',product:'Producto',availability:'Disponibilidad'};
     for(const [key,value] of Object.entries(data.context??{}))if(contextLabels[key])el('summary').textContent+=' · '+contextLabels[key]+': '+value;
     prepareEndpoints(data);
-    previewSummary=el('summary').textContent;savePreview();
+    previewSummary=el('summary').textContent;setNotice('summary',previewSummary,'info');savePreview();
     el('discard-preview').hidden=false;el('publish').hidden=false;
-  }catch(e){pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;el('summary').textContent='No se pudo preparar el aviso. '+e.message;}
+  }catch(e){pending=null;el('locations').hidden=true;el('publish').hidden=true;el('discard-preview').hidden=true;setNotice('summary','No se pudo preparar el aviso. '+e.message,'error');}
   finally{el('preview').disabled=false;}
 };
 el('publish').onclick=async()=>{
@@ -455,16 +456,16 @@ el('publish').onclick=async()=>{
       if(!response.ok)throw Error((await response.json()).error);
       savedFleet=(await response.json()).vehicles;
       if(pending!==draft)return;
-      pending=null;savePreview();el('discard-preview').hidden=true;el('summary').textContent='Vehículo guardado en tu perfil.';el('publish').hidden=true;
-    }catch(e){if(pending===draft)el('summary').textContent=e.message;}
+      pending=null;savePreview();el('discard-preview').hidden=true;setNotice('summary','Vehículo guardado en tu perfil.','success');el('publish').hidden=true;
+    }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
     finally{if(pending===draft)el('publish').disabled=false;}
     return;
   }
   if(!draft || !el('confirm-points').checked)return;
   const endpoints=['origin','destination'].map(key=>el('point-'+key).value.trim());
-  if(endpoints.some(value=>!value)){el('summary').textContent='Completá los dos lugares y confirmalos.';return;}
+  if(endpoints.some(value=>!value)){setNotice('summary','Completá los dos lugares y confirmalos.','warning');return;}
   const alias=el('profile-name').value.trim();
-  if(!alias){el('location-status').textContent='Escribí el nombre o alias que querés usar.';return;}
+  if(!alias){setNotice('location-status','Escribí el nombre o alias que querés usar.','warning');return;}
   const published={...draft,alias,endpoints,logisticsConfirmed:true};
   if(published.kind==='pedido' && published.coordinates.home){
     published.homeReference=el('point-home').value.trim();
@@ -480,8 +481,8 @@ el('publish').onclick=async()=>{
     // Si la persona abrió otra vista previa durante el guardado, el resultado
     // pertenece a la ficha anterior y no debe borrar el borrador actual.
     if(pending!==draft)return;
-    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;el('summary').textContent='Aviso guardado. Podés volver para consultar nuevas coincidencias.';
-  }catch(e){if(pending===draft)el('summary').textContent=e.message;}
+    pending=null;savePreview();el('discard-preview').hidden=true;el('locations').hidden=true;el('publish').hidden=true;setNotice('summary','Aviso guardado. Podés volver para consultar nuevas coincidencias.','success');
+  }catch(e){if(pending===draft)setNotice('summary',e.message,'error');}
   finally{if(pending===draft)el('publish').disabled=!el('confirm-points').checked;}
 };
 el('refresh').onclick=()=>loadBoard().catch(e=>{el('list').textContent=e.message;});
@@ -611,7 +612,7 @@ function setNoticePoint(key,lat,lng){
   }
   if(!input.value.trim()||/^-?[\d.]+, -?[\d.]+$/.test(input.value))input.value=lat.toFixed(6)+', '+lng.toFixed(6);
   input.oninput();
-  el('location-status').textContent=label+' marcado.';
+  setNotice('location-status',label+' marcado.','success');
   if(pending.kind==='oferta')void refreshBasePreview();
   if(key==='origin'||key==='destination')updateDraftOfferPoints();
 }
@@ -653,10 +654,10 @@ function prepareEndpoints(data){
     point.id='point-'+key;gps.textContent='Usar mi ubicación para '+pickup.name;
     const draft=pending;
     gps.onclick=()=>{
-      if(!navigator.geolocation){el('location-status').textContent='Marcá el retiro en el mapa.';return;}
+      if(!navigator.geolocation){setNotice('location-status','Marcá el retiro en el mapa.','info');return;}
       const before=pending.coordinates[key];
       navigator.geolocation.getCurrentPosition(pos=>{if(pending===draft&&before===pending.coordinates[key])setNoticePoint(key,pos.coords.latitude,pos.coords.longitude);},
-        ()=>{el('location-status').textContent='No se pudo leer el GPS. Marcá el retiro en el mapa.';});
+        ()=>{setNotice('location-status','No se pudo leer el GPS. Marcá el retiro en el mapa.','error');});
     };
     line.append(gps,point);
     // El texto generado puede mencionar coordenadas, pero solo aceptamos las
@@ -723,27 +724,27 @@ function prepareEndpoints(data){
     const preview=pending;
     input.oninput=reviewChanges;
     gps.onclick=()=>{
-      if(!navigator.geolocation){el('location-status').textContent='Escribí el lugar. Este navegador no ofrece ubicación.';return;}
+      if(!navigator.geolocation){setNotice('location-status','Escribí el lugar. Este navegador no ofrece ubicación.','warning');return;}
       const previous=input.value;
-      el('location-status').textContent='Buscando ubicación…';
+      setNotice('location-status','Buscando ubicación…','loading');
       navigator.geolocation.getCurrentPosition(position=>{
         if(preview!==pending || previous!==input.value)return;
         setNoticePoint(key,position.coords.latitude,position.coords.longitude);
         noticeMap?.setView(pending.coordinates[key],15);
-        el('location-status').textContent='Precisión aproximada: '+Math.round(position.coords.accuracy)+' m. Revisá si estás en el lugar correcto.';
-      },()=>{if(preview===pending)el('location-status').textContent='No se obtuvo ubicación. Escribí el comercio, dirección o acceso rural.';},{enableHighAccuracy:true,timeout:12000});
+        setNotice('location-status','Precisión aproximada: '+Math.round(position.coords.accuracy)+' m. Revisá si estás en el lugar correcto.','info');
+      },()=>{if(preview===pending)setNotice('location-status','No se obtuvo ubicación. Escribí el comercio, dirección o acceso rural.','error');},{enableHighAccuracy:true,timeout:12000});
     };
   }
-  el('location-status').textContent='';
+  setNotice('location-status','');
   el('draft-offers')?.remove();
   updateDraftOfferPoints=trip?()=>{}:draftOfferControl(panel,pending);
   updateDraftOfferPoints();
   el('confirm-points').onchange=()=>{
     const ready=['origin','destination'].every(key=>el('point-'+key).value.trim()&&pending?.coordinates[key])&&(pending.pickups||[]).slice(1).every(p=>Array.isArray(p.point));
     if(data.kind==='pedido'&&el('point-home').value.trim()&&!pending.coordinates.home){
-      el('confirm-points').checked=false;el('publish').disabled=true;el('location-status').textContent='Marcá la ubicación del vecino o dejá la referencia vacía.';return;
+      el('confirm-points').checked=false;el('publish').disabled=true;setNotice('location-status','Marcá la ubicación del vecino o dejá la referencia vacía.','warning');return;
     }
-    if(!ready){el('confirm-points').checked=false;el('location-status').textContent='Primero completá origen y destino.';}
+    if(!ready){el('confirm-points').checked=false;setNotice('location-status','Primero completá origen y destino.','warning');}
     el('publish').disabled=!el('confirm-points').checked;
   };
 }

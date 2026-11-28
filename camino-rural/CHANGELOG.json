@@ -1,4 +1,5 @@
 [
+  {"version":"0.12.1","changes":["Se agregó al encabezado un botón para abrir la demo conceptual de AgroPool en otra pestaña.","Se ajustaron los colores de botones secundarios y campos deshabilitados. El mapa, las vistas previas y la ubicación distinguen los estados; el simulador señala los campos inválidos y administración informa la carga."]},
   {"version":"0.12.0","changes":["El simulador usa las rutas de Armstrong del mapa y calcula un precio separado para La Esperanza, Los Aromos y El Molino.","La comparación muestra el costo y el saldo de entregar los tres pedidos o dejar la caja de El Molino para retiro en La Querencia."]},
   {"version":"0.11.2","changes":["La tarifa mínima administrativa se aplica como piso a cada oferta inicial. El mínimo del viajante se utiliza para comparar ingresos de un conjunto de pedidos."]},
   {"version":"0.11.1","changes":["Las coincidencias y las ofertas preliminares buscan pedidos hasta 5 km de la ruta base. Se conserva el umbral tarifario de 2 km."]},

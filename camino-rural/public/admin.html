@@ -21,6 +21,8 @@
 <script>
 const by=id=>document.getElementById(id);
 async function load(save){
+ const status=by('status');
+ status.dataset.state='loading';status.textContent=save?'Guardando configuración…':'Cargando administración…';
  try{
   const config=save?JSON.parse(by('policy').value):undefined;
   const res=await fetch('/api/admin',{method:save?'POST':'GET',headers:{Authorization:'Bearer '+by('key').value,'Content-Type':'application/json'},body:save?JSON.stringify(config):undefined,cache:'no-store'});
@@ -30,8 +32,8 @@ async function load(save){
   for(const [key,title] of [['profiles','Usuarios'],['notices','Viajes y pedidos'],['matches','Coincidencias detectadas'],['operations','Ofertas y rutas'],['policyHistory','Cambios de configuración'],['history','Actividad, cancelaciones e incidencias'],['errors','Errores de matching']]){
    const group=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('pre');label.textContent=title+' ('+data[key].length+')';content.textContent=JSON.stringify(data[key],null,2);group.append(label,content);list.append(group);
   }
-  by('status').dataset.state='success';by('status').textContent=save?'Configuración guardada.':'';
- }catch(e){by('status').dataset.state='error';by('status').textContent=e.message;if(!save)by('panel').hidden=true;}
+  status.dataset.state='success';status.textContent=save?'Configuración guardada.':'';
+ }catch(e){status.dataset.state='error';status.textContent=e.message;if(!save)by('panel').hidden=true;}
 }
 by('open').onclick=()=>load(false);by('save').onclick=()=>load(true);
 </script></html>

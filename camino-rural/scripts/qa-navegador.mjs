@@ -87,6 +87,25 @@ try{
     return page;
   }
   const driver=await profile(1100), neighbor=await profile(390);
+  const concept=neighbor.getByRole('link',{name:/Demo conceptual de AgroPool/});
+  const agroPool='https://agropool-servicios-agricolas.acousticturtle5.chatgpt.site/';
+  // La navegación se verifica en Chrome con una respuesta local. El destino
+  // público se comprueba por separado, fuera del flujo simulado.
+  await neighbor.context().route(agroPool,route=>route.fulfill({contentType:'text/html',body:'<title>AgroPool de prueba</title>'}));
+  for(const width of [320,390,620,768,1440]){
+    await neighbor.setViewportSize({width,height:840});
+    const box=await concept.boundingBox();
+    assert.ok(box&&box.x>=0&&box.x+box.width<=width&&box.height>=38);
+    assert.ok(await neighbor.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await neighbor.setViewportSize({width:390,height:840});
+  await neighbor.locator('#draft').fill('Borrador antes de abrir AgroPool');
+  const [popup]=await Promise.all([neighbor.waitForEvent('popup'),concept.click()]);
+  await popup.waitForURL(agroPool);
+  assert.equal(await neighbor.locator('#draft').inputValue(),'Borrador antes de abrir AgroPool');
+  await popup.close();
+  await neighbor.locator('#draft').clear();
+  await driver.locator('#result[data-state=success]').waitFor();
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
   const initialChat=await neighbor.locator('#chat-code').innerText();
   await neighbor.locator('#draft').fill('Viaje de prueba a Los Aromos');
@@ -117,7 +136,10 @@ try{
   assert.equal(await simulation.getByLabel('Combustible (ARS/L)').inputValue(),'2449');
   await simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)').fill('50');
   assert.match(await simulation.getByRole('status').innerText(),/superan la distancia/);
-  await simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)').fill('10');
+  const dirtField=simulation.getByRole('group',{name:'B · Con pedidos'}).getByLabel('Tierra incluida (km)');
+  assert.equal(await dirtField.getAttribute('aria-invalid'),'true');
+  await dirtField.fill('10');
+  assert.equal(await dirtField.getAttribute('aria-invalid'),null);
   await simulation.getByRole('table').waitFor();
   assert.ok(await neighbor.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   // Chrome genera el sonido: probamos MediaRecorder, multipart y la edición
