@@ -111,6 +111,23 @@ sqlite.prepare("INSERT INTO bookings(id,trip,shipment,driver,neighbor,state,vers
   .run(crypto.randomUUID(),trip,shipment,author,neighbor,ends,JSON.stringify({geometry:path}),'Viaje confirmado',Date.now(),crypto.randomUUID());
 const real={...report,id:crypto.randomUUID(),separate:true,observed:Date.now(),estimated:12};
 await api({},real,third);
+// El vecino de este pedido jamás participa en un viaje confirmado. Su
+// acceso se deriva del retiro y la entrega, igual que en el chat principal.
+const requestOnly=crypto.randomUUID(),soloOrder=crypto.randomUUID();
+insert.run(soloOrder,requestOnly,'pedido','armstrong','tortugas',starts,ends,1,'Pedido sin viajante');
+cap.run(soloOrder,1,JSON.stringify({pickup:[-32.78,-61.84],delivery:[-32.78,-61.79]}));
+const distant={...real,id:crypto.randomUUID(),geometry:point(-65,-35)};
+await api({},distant,third);
+const {notifications:requestAlerts}=await api({mode:'notifications'},undefined,requestOnly);
+assert.deepEqual(requestAlerts.map(item=>item.alert.id),[real.id]);
+assert.deepEqual(requestAlerts[0].operations,[soloOrder]);
+assert.equal(requestAlerts[0].confirmedTrip,false);
+const privateContext=await api({id:real.id},undefined,requestOnly);
+assert.deepEqual(privateContext.geometry,real.geometry);
+const distantContext=await api({id:distant.id},undefined,requestOnly);
+assert.equal(distantContext.reference,'Ubicación aproximada');
+assert.equal(distantContext.hasPhoto,false);
+assert.equal(distantContext.photo,undefined);
 await api({mode:'follows'},{key:crypto.randomUUID(),geometry:point(-61.84,-32.78),radius:2,label:'Zona del autor'},third);
 const ownContext=(await api({mode:'context'},undefined,third)).alerts.find(alert=>alert.id===real.id);
 assert.deepEqual(ownContext.geometry,real.geometry);

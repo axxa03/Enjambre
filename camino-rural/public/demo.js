@@ -472,7 +472,8 @@ async function loadBoard(notice,chatFilter=activeChatMatches,{resume=false}={}){
     const tripMap=el('trip-map');
     const ownActive=data.mine.filter(own=>own.ends>Date.now()&&!['cancelado','finalizado'].includes(own.phase));
     tripMap.hidden=!window.L||!ownActive.some(own=>own.kind==='oferta'&&own.geometry?.length>1);
-    if(window.L)void showRoadActivity(revision,ownActive,tripMap).catch(()=>{});
+    // Las alertas de texto siguen disponibles si el navegador no carga Leaflet.
+    void showRoadActivity(revision,ownActive,tripMap).catch(()=>{});
     if(window.logisticsOperations)await window.logisticsOperations.refresh(()=>loadBoard());
   }finally{if(revision===boardRevision)boardLoading=false;}
 }
@@ -485,6 +486,22 @@ async function showRoadActivity(revision,ownActive,tripMap){
     if(response.ok)({notifications}=await response.json());
   }catch{/* Los recorridos propios ya se cargaron. */}
   if(revision!==boardRevision)return;
+  const activity=el('road-activity-items');
+  activity.replaceChildren();
+  // La bandeja ya aplica permisos y pertinencia geográfica en el servidor.
+  // Mostramos las cinco novedades más recientes; el botón Mis alertas abre el resto.
+  for(const item of notifications.slice(0,5)){
+    const row=document.createElement('li');
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=item.alert.subtype+' · '+item.alert.status;
+    button.onclick=()=>openRoads('road_context','',item.alert.id);
+    const reason=document.createElement('p');
+    reason.textContent=item.reasons.join(' ');
+    row.append(button,reason);
+    activity.append(row);
+  }
+  el('road-activity').hidden=!activity.childElementCount;
   if(!tripMap.hidden){
     const {showContextMap}=await import('/context-map.js');
     if(revision!==boardRevision)return;

@@ -71,6 +71,7 @@ try {
 .steps li:last-child{padding-bottom:0}
 .steps li:first-child{border-top:2px solid var(--brand-yellow)}
 .steps p{margin-top:4px;color:var(--text-secondary)}
+#road-activity:not([hidden]){margin-bottom:14px}
 .activity-map{height:clamp(230px,42vh,410px);border-radius:12px;margin-block:12px}
 #armstrong-activity ol{padding-inline-start:24px}
 #armstrong-activity li p{margin-block:4px 14px}
@@ -191,10 +192,15 @@ visualSwitch.hidden = false;
 </div>
 <p><small>Guardamos la conversación para revisar el funcionamiento del asistente. Código de charla para reportar un problema: <b id="chat-code"></b>.</small></p>
 </div></section>
+<aside aria-label="Actividad y ayuda">
+<section id="road-activity" class="steps panel" aria-labelledby="road-activity-title" hidden>
+<h2 id="road-activity-title">Actividad de caminos</h2><ol id="road-activity-items"></ol>
+</section>
 <section class="steps panel" aria-labelledby="guia"><h2 id="guia">Cómo publicar un aviso</h2>
 <ol><li><h3>Contá tu plan</h3><p>Escribí o dictá qué necesitás trasladar o qué viaje ofrecés.</p></li>
 <li><h3>Revisá los datos</h3><p>Respondé las preguntas del asistente y confirmá el origen y el destino.</p></li>
 <li><h3>Publicá tu aviso</h3><p>El asistente te muestra los viajes o pedidos compatibles en la conversación.</p></li></ol></section>
+</aside>
 <section id="mapa" class="panel" aria-labelledby="map-title"><h2 id="map-title">Demostración en Armstrong</h2>
 <p>Seguí cómo vecinos ficticios coordinan un traslado. Los lugares aproximados y el aviso simulado aparecen identificados en el mapa.</p>
 <div id="armstrong-activity"></div>

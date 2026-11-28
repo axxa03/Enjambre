@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 // Cargar los handlers reales sin Leaflet ni servicios externos permite controlar
 // la restauración y la respuesta pendiente, donde Enter podía duplicar envíos.
 const elements={};
-const makeElement=()=>({value:'',dataset:{},children:[],append(child){this.children.push(child);},replaceChildren(){this.children=[];},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
+const makeElement=()=>({value:'',dataset:{},children:[],append(...children){this.children.push(...children);},replaceChildren(){this.children=[];},get childElementCount(){return this.children.length;},get textContent(){return this._text??this.children.map(c=>c.textContent).join('');},set textContent(value){this._text=value;}});
 const element=id=>elements[id]??=makeElement();
 let resolveChat, calls=0, profileHeader, previewHeader;
 vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
@@ -15,6 +15,9 @@ vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
   fetch:async (url,options)=>{
     if(url==='/api/history')return {ok:true,json:async()=>({messages:[]})};
     if(url==='/api/notices')return {ok:true,json:async()=>({mine:[],matches:[]})};
+    if(url==='/api/community?mode=notifications')return {ok:true,json:async()=>({notifications:[
+      {alert:{id:'propio',subtype:'Inundación',status:'Vigente'},reasons:['Hubo aportes recientes a tu reporte.'],operations:[]}
+    ]})};
     if(url==='/api/vehicles'){
       profileHeader=options.headers['X-Notebook'];
       return {ok:true,json:async()=>({vehicles:[]})};
@@ -30,6 +33,8 @@ vm.runInNewContext(readFileSync('public/demo.js','utf8'),{
 element('list').replaceChildren=()=>{};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 await tick();
+assert.equal(element('road-activity').hidden,false);
+assert.match(element('road-activity-items').textContent,/aportes recientes/);
 let prevented=0;
 const press=options=>element('draft').onkeydown({key:'Enter',preventDefault(){prevented++;},...options});
 element('draft').value='Necesito que me traigan un repuesto';
