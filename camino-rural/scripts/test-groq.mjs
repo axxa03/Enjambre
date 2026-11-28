@@ -80,6 +80,13 @@ try{
   result=await run([new Response('',{status:429}),new Response('',{status:401}),completion('Tercera clave')],'/api/chat','backup-test','third-test');
   assert.equal(result.data.text,'Tercera clave');
   assert.deepEqual(result.calls.map(call=>call.authorization),['Bearer test','Bearer backup-test','Bearer third-test']);
+  const quota=()=>new Response('',{status:429});
+  result=await run([quota(),quota(),quota(),completion('Segundo modelo de la primera clave')],'/api/chat','backup-test');
+  assert.equal(result.status,200);
+  assert.deepEqual(result.calls.map(call=>[call.model,call.authorization]),[
+    [primary,'Bearer test'],[primary,'Bearer backup-test'],
+    [fallback,'Bearer backup-test'],[fallback,'Bearer test'],
+  ]);
   Math.random=()=>0.5;
   result=await run([new Response('',{status:429}),new Response('',{status:401}),completion('Primera clave')],'/api/chat','backup-test','third-test');
   assert.equal(result.data.text,'Primera clave');
