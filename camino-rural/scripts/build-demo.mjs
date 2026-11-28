@@ -17,6 +17,17 @@ copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
 writeFileSync('dist/server/index.js',['cargo','calendar','detours','planner','tariffs','bookings','trip-plan','combinations','manage','admin','community-geometry','community'].map(name=>read('worker/'+name+'.mjs').replace(/^import .*?;\r?\n/gm,'')).join('\n')+'\n'+read('worker/geography.mjs')+'\n'+read('worker/routes.mjs')+'\n'+read('worker/vehicles.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/chat-history.mjs')+'\n'+read('worker/notices.mjs').replace(/^import .*?;\r?\n/gm,'')+'\n'+read('worker/groq.mjs').replace(/^import .*?;\r?\n/gm,'')+'\nconst html='+JSON.stringify(html)+';\nconst js='+JSON.stringify(js)+`;
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
+ if(path==='/map-tiles.js'){
+   // Sólo se publican los dos valores que el navegador necesita para pedir teselas.
+   // La atribución se escapa porque Leaflet admite HTML en ese campo.
+   const template=env.MAP_TILE_URL;
+   const label=env.MAP_TILE_ATTRIBUTION?.trim();
+   const custom=typeof template==='string'&&/^https:\\/\\//i.test(template)&&label&&['{z}','{x}','{y}'].every(key=>template.includes(key));
+   const tiles=custom?{url:template,attribution:label.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c])}:
+     {url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:'© OpenStreetMap contributors'};
+   return new Response('globalThis.roadTileLayer = leaflet => leaflet.tileLayer('+JSON.stringify(tiles.url)+', {maxZoom:19,attribution:'+JSON.stringify(tiles.attribution)+'});',
+     {headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
+ }
  if(path==='/api/version')return Response.json({version:${JSON.stringify(version)}},{headers:{'Cache-Control':'no-store'}});
  if(path==='/enjambre-rural.png')return new Response(Uint8Array.from(atob(${JSON.stringify(logo)}),char=>char.charCodeAt(0)),{headers:{'content-type':'image/png'}});
  if(path==='/inter-latin.woff2')return new Response(Uint8Array.from(atob(${JSON.stringify(inter)}),char=>char.charCodeAt(0)),{headers:{'content-type':'font/woff2'}});

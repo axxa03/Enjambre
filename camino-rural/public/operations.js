@@ -178,7 +178,7 @@
         panel.append(node('p','Base '+(plan.originalMeters/1000).toFixed(2)+' km · Con pedidos '+(plan.modifiedMeters/1000).toFixed(2)+' km · '+Math.ceil(plan.durationMinutes)+' min'));
         if(window.L&&plan.geometry){
           const canvas=node('div');canvas.className='inline-map';canvas.style.height='260px';panel.append(canvas);const map=L.map(canvas);
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
+          globalThis.roadTileLayer(L).addTo(map);
           if(plan.baseGeometry){baseCorridor(map,plan.baseGeometry,plan.corridorRadiusKm);panel.append(node('p','Franja verde: '+plan.corridorRadiusKm+' km alrededor de la ruta base.'));}
           const layer=L.geoJSON(plan.geometry,{style:{color:'var(--chart-1)'}}).addTo(map);map.fitBounds(layer.getBounds());
           for(const stop of plan.stops)L.marker(stop.point).addTo(map).bindTooltip(node('span',stop.label));

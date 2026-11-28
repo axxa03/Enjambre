@@ -23,9 +23,9 @@ let scenario='door';
 let points, revision = 0;
 function setupMap() {
   const map = L.map('map');
-  const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'});
+  const streets=globalThis.roadTileLayer(L);
   const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imágenes © Esri y colaboradores'}).addTo(map);
-  L.control.layers({'Satélite':satellite,'Caminos OSM':streets}).addTo(map);
+  L.control.layers({'Satélite':satellite,'Caminos':streets}).addTo(map);
   map.attributionControl.addAttribution('Recorrido © OpenStreetMap contributors');
   const pins = L.layerGroup().addTo(map), lines = L.layerGroup().addTo(map);
   function bindPropertyDetails(marker, property) {
@@ -381,7 +381,7 @@ function renderNotice(own,matches,inChat){
       if(!details.open)return;
       if(map){map.invalidateSize();return;}
       map=L.map(canvas);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+      globalThis.roadTileLayer(L).addTo(map);
       const labels=own.kind==='oferta'?['Salida del viaje','Destino personal']:['Retiro del objeto','Entrega del objeto'];
       own.points.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(labels[i]));
       let bounds=L.latLngBounds(own.points);
@@ -960,7 +960,7 @@ function prepareEndpoints(data){
       // Mapa privado de publicación. Editar aquí jamás mueve los puntos
       // del recorrido educativo de Armstrong que aparece más abajo.
       noticeMap=L.map('notice-map').setView(town,12);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(noticeMap);
+      globalThis.roadTileLayer(L).addTo(noticeMap);
       noticeMap.on('click',({latlng})=>{
         if(!pending?.coordinates)return;
         const key=el('pin-target').value;

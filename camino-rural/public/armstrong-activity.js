@@ -102,9 +102,7 @@ export function mountArmstrongActivity(container, leaflet) {
     if (!map) {
       mapNode.hidden = false;
       map = leaflet.map(mapNode).setView(points.town, 11);
-      leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '© OpenStreetMap contributors',
-      }).addTo(map);
+      globalThis.roadTileLayer(leaflet).addTo(map);
       layers = leaflet.layerGroup().addTo(map);
     }
     if (event.point) {

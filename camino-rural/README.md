@@ -62,6 +62,8 @@ Para la muestra se inspeccionó Esri World Imagery al oeste de Armstrong y se ub
 
 La aplicación que sirve la demo se construye desde `public/demo.html`, `public/demo.js` y los módulos de `worker/` con `scripts/build-demo.mjs`. La plantilla Vinext incluye componentes React, Drizzle y helpers de identidad, pero el Worker independiente atiende las solicitudes reales. El runtime local usa Node 22.13 o posterior con SQLite y el publicado usa D1. La integración predeterminada de Groq requiere el secreto `GROQ_API_KEY`. El proveedor de caminos OSRM admite `OSRM_BASE_URL` y usa el servidor público de demostración por defecto.
 
+Para cambiar el mapa base de caminos, configurá `MAP_TILE_URL` con una plantilla HTTPS que incluya `{z}`, `{x}` y `{y}`, y `MAP_TILE_ATTRIBUTION` con el texto de atribución. Ambos valores se envían al navegador. Usá una URL pública apta para clientes web. Sin las dos variables se usa OpenStreetMap. Esta configuración es independiente del proveedor que calcula recorridos y de la capa satelital del ejemplo.
+
 La tabla relaciona las secciones del pliego con el código que atiende las solicitudes. Las verificaciones del Worker usan SQLite en memoria y servicios controlados. Las pruebas del proveedor de IA verifican el contrato de la integración. La calidad de sus respuestas y la transitabilidad de un camino requieren comprobaciones independientes.
 
 | Secciones | Implementación y evidencia | Verificación o trabajo abierto |

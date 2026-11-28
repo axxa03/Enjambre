@@ -513,7 +513,7 @@ async function communityGps(){
 }
 if(window.L){
   map=L.map('map').setView([-38.2,-63.6],5);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+  globalThis.roadTileLayer(L).addTo(map);
   layers=L.featureGroup().addTo(map);
   map.on('click',({latlng})=>run(async()=>{
     if(!drawing)return;

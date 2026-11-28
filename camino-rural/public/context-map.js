@@ -14,7 +14,7 @@ export function showContextMap(disclosure,operations,notifications,L,openOperati
     if(!disclosure.open)return;
     if(!view.map){
       view.map=L.map(view.canvas);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(view.map);
+      globalThis.roadTileLayer(L).addTo(view.map);
       view.layers=Object.fromEntries(['Viajes','Pedidos','Retiros y entregas','Alertas de caminos'].map(label=>[label,L.layerGroup().addTo(view.map)]));
       L.control.layers({},view.layers,{collapsed:false}).addTo(view.map);
     }
